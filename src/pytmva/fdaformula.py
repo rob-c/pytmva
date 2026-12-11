@@ -82,6 +82,12 @@ FUNCTIONS = {
     "Max": np.maximum,
     **_CASTS,
 }
+
+
+def register_casts(casts: dict[str, Any]) -> None:
+    """Register additional C++/ROOT numeric cast names into ``FUNCTIONS``."""
+    for name, dtype in casts.items():
+        FUNCTIONS.setdefault(name, _converted(dtype))
 #: The operators, by their node types.
 BINARY = {
     ast.Mod: np.fmod,

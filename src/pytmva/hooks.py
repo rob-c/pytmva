@@ -121,6 +121,11 @@ def use_formula_hooks(
         _COMPILE_FORMULA = compile_formula
     if casts is not None:
         _FORMULA_CASTS = casts
+        import sys
+
+        fda = sys.modules.get("pytmva.fdaformula")
+        if fda is not None and hasattr(fda, "register_casts"):
+            fda.register_casts(casts)
     if cast is not None:
         _FORMULA_CAST = cast
 
