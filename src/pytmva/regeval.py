@@ -17,6 +17,7 @@ from typing import Any
 
 import numpy as np
 from pyhist.hist import Histogram
+from pymaths.contraction import fmuladd
 
 from . import hists
 from .dataset import DataSetInfo, Events
@@ -118,16 +119,20 @@ def test_regression(output: Any, target: Any, weights: Any) -> RegressionStats:
     )
 
 
+def _margins(low: Any, high: Any) -> tuple[Any, Any]:
+    """A range of floats widened by a little over one of its 49 steps at each end."""
+    step = float(f32(abs(high - low) / f32(49)))
+    return f32(fmuladd(-1.01, step, float(low))), f32(fmuladd(1.01, step, float(high)))
+
+
 def _deviation(
     name: str, x: Any, y: Any, low: float, high: float, titles: tuple[str, str]
 ) -> Histogram:
     """``DeviationAsAFunctionOf``: the deviation against ``x``, 50 x 50 bins with margins."""
     xmin, xmax = f32(min(low, float(x.min()))), f32(max(high, float(x.max())))
     ymin, ymax = f32(y.min()), f32(y.max())
-    step = f32(abs(xmax - xmin) / f32(49))
-    xmin, xmax = f32(xmin - f32(1.01) * step), f32(xmax + f32(1.01) * step)
-    step = f32((ymax - ymin) / f32(49))
-    ymin, ymax = f32(ymin - f32(1.01) * step), f32(ymax + f32(1.01) * step)
+    xmin, xmax = _margins(xmin, xmax)
+    ymin, ymax = _margins(ymin, ymax)
     made = Histogram.book(
         name,
         hists.auto_axis(50, float(xmin), float(xmax), x),
@@ -143,7 +148,7 @@ def _quadratic(name: str, squared: Any, weights: Any, cut: float | None) -> Hist
     """``QuadraticDeviation``: the squared deviations in 500 bins, up to 1.1 of the largest."""
     top = f32(cut) if cut is not None else f32(max(float(squared.max()), 0.0))
     keep = np.ones(len(squared), dtype=bool) if cut is None else squared <= cut
-    nbins, low, high = hists.auto_axis(500, 0.0, float(f32(top * f32(1.1))), squared[keep])
+    nbins, low, high = hists.auto_axis(500, 0.0, float(f32(float(top) * 1.1)), squared[keep])
     made = hists.book(name, f"{name};Quadratic Deviation;Weighted Entries", nbins, low, high)
     made.fill(squared[keep], weight=weights[keep])
     return made

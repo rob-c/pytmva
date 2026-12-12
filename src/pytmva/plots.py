@@ -104,12 +104,16 @@ def _span(low: float, high: float) -> tuple[float, float]:
 def _scatters(
     dsi: DataSetInfo, events: Events, values: Any, stats: Any, suffix: str
 ) -> list[Histogram]:
-    """Every pair's scatter plot and profile, per class, as ``PlotVariables`` books them."""
-    infos = _infos(dsi)
+    """Every pair's scatter plot and profile, per class, as ``PlotVariables`` writes them.
+
+    A pair is of variables or of targets. Those of a variable and a target TMVA books for its
+    rankings the other way round, and writes none of.
+    """
+    infos, nvar = _infos(dsi), len(dsi.variables)
     made: list[Histogram] = []
     low, high = zip(*(_span(a, b) for a, b in zip(stats[2], stats[3], strict=False)), strict=False)
     for i, (info, _) in enumerate(infos):
-        for j in range(i + 1, len(infos)):
+        for j in range(i + 1, nvar if i < nvar else len(infos)):
             other = infos[j][0]
             for cls in dsi.classes:
                 mask = events.classes == cls.number

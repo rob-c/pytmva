@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
+from pymaths.contraction import fmuladd
 
 from .genetic import Interval
 from .hooks import TRandom3
@@ -46,8 +47,9 @@ class Sample:
             inside &= (lower[:, index][:, None] < column) & (upper[:, index][:, None] >= column)
         found = []
         for mask in (self.signal, ~self.signal):
-            selected = (inside[:, mask] * self.weights[mask]).sum(axis=1).astype(np.float32)
-            total = np.float32(np.sum(self.weights[mask]))
+            weights = self.weights[mask].astype(np.float32).astype(np.float64)
+            selected = (inside[:, mask] * weights).sum(axis=1).astype(np.float32)
+            total = np.float32(np.sum(weights))
             found.append((selected / total).astype(np.float64) if total else np.zeros(len(lower)))
         return found[0], found[1]
 
@@ -64,7 +66,7 @@ class CutTable:
 
     def __post_init__(self) -> None:
         """Every bin empty - a background efficiency of -0.1 - and its cuts at 0."""
-        self.effb = np.full(self.nbins, -0.1)
+        self.effb = np.full(self.nbins, float(np.float32(-0.1)))
         self.lower = np.zeros((self.nbins, self.nvar))
         self.upper = np.zeros((self.nbins, self.nvar))
 
@@ -119,6 +121,7 @@ def draw_mc(intervals: list[Interval], samples: int, seed: int) -> Any:
         elif interval.low == interval.high:
             parameters[:, index] = interval.low
         else:
-            parameters[:, index] = interval.low + (interval.high - interval.low) * draws[:, column]
+            width = interval.high - interval.low
+            parameters[:, index] = fmuladd(width, draws[:, column], interval.low)
             column += 1
     return parameters

@@ -21,6 +21,7 @@ from pyhist.hist import Histogram
 from pymaths.tails import smooth_array
 
 from . import hists
+from .floats import fused
 from .log import Logger
 from .options import Options
 from .xmlfile import Node, number
@@ -91,34 +92,28 @@ def settings(options: Options, suffix: str = "", base: PDFSettings | None = None
 
 
 def _quadrax(x: Any, x1: Any, x2: Any, x3: Any, y1: Any, y2: Any, y3: Any) -> Any:
-    """``TSpline2::Quadrax``: the parabola through three points, in single precision."""
-    f = np.float32
-    x = f(x)
-    xs, ys = (f(x1), f(x2), f(x3)), (f(y1), f(y2), f(y3))
-    a, b, c = _linear(xs, ys), _square(xs, ys), _product(xs, ys)
-    x1, x2, x3 = xs
-    denom = (x2 - x3) * (x3 - x1) * (x1 - x2)
+    """``TSpline2::Quadrax``: the parabola through three points, in single precision.
+
+    Each coefficient is a sum of products that nearly cancel, so that how every one of them is
+    rounded shows in the answer: the order here, and what is fused, is that of ROOT's library.
+    """
+    x = np.asarray(x, dtype=np.float32)
+    xs = [np.broadcast_to(np.float32(v), x.shape) for v in (x1, x2, x3)]
+    ys = [np.broadcast_to(np.float32(v), x.shape) for v in (y1, y2, y3)]
+    steps = (xs[1] - xs[2], xs[2] - xs[0], xs[0] - xs[1])
+    a = _three(ys, steps)
+    b = _three(ys, [fused(p, p, -(q * q)) for p, q in ((xs[1], xs[2]), (xs[2], xs[0]), xs[:2])])
+    ends = (ys[0] * steps[0] * xs[1], ys[1] * steps[1] * xs[2], ys[2] * steps[2] * xs[0])
+    c = fused(ends[2], xs[1], fused(ends[0], xs[2], ends[1] * xs[0]))
+    denom = steps[0] * steps[1] * steps[2]
     with np.errstate(all="ignore"):
-        value = (-a * x * x + b * x - c) / denom
-    return np.where(denom != 0, value, f(0)).astype(np.float64)
+        value = (fused(-a * x, x, b * x) - c) / denom
+    return np.where(denom != 0, value, np.float32(0)).astype(np.float64)
 
 
-def _linear(xs: tuple[Any, Any, Any], ys: tuple[Any, Any, Any]) -> Any:
-    """The parabola's coefficient ``a``, as ``Quadrax`` works it out, before the division."""
-    (x1, x2, x3), (y1, y2, y3) = xs, ys
-    return y1 * (x2 - x3) + y2 * (x3 - x1) + y3 * (x1 - x2)
-
-
-def _square(xs: tuple[Any, Any, Any], ys: tuple[Any, Any, Any]) -> Any:
-    """The parabola's coefficient ``b``, before the division."""
-    (x1, x2, x3), (y1, y2, y3) = xs, ys
-    return y1 * (x2 * x2 - x3 * x3) + y2 * (x3 * x3 - x1 * x1) + y3 * (x1 * x1 - x2 * x2)
-
-
-def _product(xs: tuple[Any, Any, Any], ys: tuple[Any, Any, Any]) -> Any:
-    """The parabola's coefficient ``c``, before the division."""
-    (x1, x2, x3), (y1, y2, y3) = xs, ys
-    return y1 * (x2 - x3) * x2 * x3 + y2 * (x3 - x1) * x3 * x1 + y3 * (x1 - x2) * x1 * x2
+def _three(ys: Any, factors: Any) -> Any:
+    """``y1 * f1 + y2 * f2 + y3 * f3`` of floats, the second product the one rounded by itself."""
+    return fused(ys[2], factors[2], fused(ys[0], factors[0], ys[1] * factors[1]))
 
 
 def _bin_of(xs: Any, x: Any) -> Any:
@@ -231,14 +226,22 @@ class PDF:
         if integral < 0:
             raise self.log.fatal(f"Integral: {integral:g} <= 0")
         if self.normalise and integral > 0:
-            cells = fine._cells()
-            cells[:] = cells / integral
+            fine.scale(1.0 / integral)
         self._contents = hists.bins(fine)[1:-1]
         self._centres = fine.axes[0].root_centers()[1:-1]
 
+    @property
+    def contents(self) -> Any:
+        """The fine histogram's bins, from which the density is read."""
+        return self._contents
+
+    def points(self) -> tuple[Any, Any]:
+        """``GetGraph``: the smoothed histogram's bin centres and contents, which are splined."""
+        return self.smoothed.axes[0].root_centers()[1:-1], hists.bins(self.smoothed)[1:-1]
+
     def integral(self) -> float:
         """``GetIntegral``: the fine histogram's sum of weights times its bin width."""
-        return float(np.sum(hists.bins(self.fine)[1:-1])) * self._fine_width
+        return float(np.add.accumulate(hists.bins(self.fine)[1:-1])[-1]) * self._fine_width
 
     @property
     def xmin(self) -> float:

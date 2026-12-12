@@ -115,10 +115,15 @@ def _cumulative(values: Any, weights: Any, low: float, high: float, positive: bo
 
 
 def _efficiency_hist(name: str, title: str, low: float, high: float, contents: Any) -> Histogram:
+    """The weight past each cut as an efficiency, its greatest scaled to one.
+
+    TMVA counts it with ``AddBinContent``, which is no entry, and then has ``Scale`` scale it,
+    which gives a histogram of no entries errors of nothing: so these have neither.
+    """
     made = hists.book(name, title, NBINS_HIGH, low, high, kind="D")
-    peak = max(EPS, float(np.max(contents)))
-    hists.set_bins(made, np.concatenate(([0.0], contents / peak, [0.0])), entries=len(contents))
-    return made
+    scale = 1.0 / max(EPS, float(np.max(contents)))
+    cells = np.concatenate(([0.0], contents * scale, [0.0]))
+    return hists.set_bins(made, cells, np.zeros_like(cells), entries=0)
 
 
 def _scan(curve: Callable[[Any], Any], reference: float) -> float:
@@ -180,12 +185,14 @@ class Efficiencies:
         self.histograms["MVA_EFF_BvsS"] = curve
         self.histograms["MVA_REJ_BvsS"] = self._companion("_rejBvsS", 1.0 - effb)
         inverse = np.where(effb > EPS, 1.0 / np.where(effb > EPS, effb, 1.0), 0.0)
-        self.histograms["MVA_INVEFF_BvsS"] = self._companion("_invBeffvsSeff", inverse)
+        self.histograms["MVA_INVEFF_BvsS"] = self._companion(
+            "_invBeffvsSeff", inverse, int(np.sum(effb > EPS))
+        )
         self.curve = Spline1(curve)
 
-    def _companion(self, suffix: str, contents: Any) -> Histogram:
+    def _companion(self, suffix: str, contents: Any, entries: int = NBINS_ROC) -> Histogram:
         made = hists.book(self.testvar + suffix, self.testvar, NBINS_ROC, 0.0, 1.0, kind="D")
-        return hists.set_bins(made, np.concatenate(([0.0], contents, [0.0])), entries=NBINS_ROC)
+        return hists.set_bins(made, np.concatenate(([0.0], contents, [0.0])), entries=entries)
 
     def efficiency(self, reference: float) -> tuple[float, float]:
         """The test signal efficiency at background efficiency ``reference``, and its error."""

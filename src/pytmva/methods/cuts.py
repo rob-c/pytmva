@@ -17,6 +17,7 @@ from __future__ import annotations
 from typing import Any, ClassVar
 
 import numpy as np
+from pymaths.contraction import fmuladd
 
 from .. import hists
 from ..cutsfit import MAX_CUT, CutTable, Sample, draw_mc
@@ -53,6 +54,10 @@ class MethodCuts(Method):
         "SampleSize": 100000,
         "Sigma": -1.0,
         "Seed": 100,
+    }
+    loose: ClassVar[dict[str, str]] = dict.fromkeys(FIT_METHODS, "FitMethod") | {
+        "EffSel": "EffMethod",
+        "EffPDF": "EffMethod",
     }
 
     def process_options(self) -> None:
@@ -161,10 +166,9 @@ class MethodCuts(Method):
         for index in range(len(lower)):
             low, high = self.intervals[2 * index].low, self.intervals[2 * index].high
             width = high - low if high > low else 1.0
-            penalty += ((high - upper[index]) / width) ** 2 + 4 * (
-                (low - lower[index]) / width
-            ) ** 2
-        return 10.0 + penalty if effs < 1.0e-4 else 10.0 * (1.0 - 10.0 * effs)
+            above, below = (high - upper[index]) / width, (low - lower[index]) / width
+            penalty = fmuladd(4.0 * below, below, fmuladd(above, above, penalty))
+        return 10.0 + penalty if effs < 1.0e-4 else 10.0 * fmuladd(-10.0, effs, 1.0)
 
     def _force(self) -> None:
         """The edges ``FMin`` and ``FMax`` keep at infinity, put there."""
@@ -254,6 +258,11 @@ class MethodCuts(Method):
         weights = node.add(
             "Weights", OptimisationMethod=0, FitMethod=FIT_METHODS[self.fit], nbins=self.table.nbins
         )
+        nvar = self.table.lower.shape[1]
+        weights.comment(
+            f"Below are the optimised cuts for {nvar} variables: Format: ibin(hist) effS effB "
+            "cutMin[ivar=0] cutMax[ivar=0] ... cutMin[ivar=n-1] cutMax[ivar=n-1]"
+        )
         for index in range(self.table.nbins):
             true_effs = index / self.table.nbins
             item = weights.add(
@@ -263,7 +272,7 @@ class MethodCuts(Method):
                 effB=number(self.table.effb[index]),
             )
             cuts = item.add("Cuts")
-            for var in range(self.table.lower.shape[1]):
+            for var in range(nvar):
                 cuts.set(f"cutMin_{var}", number(self.table.lower[index, var]))
                 cuts.set(f"cutMax_{var}", number(self.table.upper[index, var]))
 

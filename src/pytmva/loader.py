@@ -137,7 +137,9 @@ class DataLoader:
     AddRegressionTarget = AddTarget
 
     def AddSpectator(self, expression: Any, title: Any = "", unit: Any = "", *_: Any) -> None:
-        self.info.spectators.append(VariableInfo(expression, str(title), str(unit)))
+        # A character is a title of one letter, and not the number its code is.
+        words = (chr(text) if isinstance(text, int) else str(text) for text in (title, unit))
+        self.info.spectators.append(VariableInfo(expression, *words))
         self._changed()
 
     # -- trees ----------------------------------------------------------------------

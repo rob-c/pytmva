@@ -133,7 +133,7 @@ class Evaluating(EvaluatingModes):
         if self.output.silent:
             return
         self._write_plots(where, item, test)
-        for histogram in after:
+        for histogram in [*after, *item.extra.get("trained", ())]:
             self.output.write(where, histogram)
 
     def _write_plots(self, where: str, item: Booked, test: Any) -> None:

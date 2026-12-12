@@ -17,6 +17,7 @@ from __future__ import annotations
 from collections import deque
 from typing import Any
 
+from . import libcxxsort
 from .hooks import TRandom3
 from .log import Logger
 from .options import Options
@@ -191,7 +192,13 @@ class GeneticPopulation:
             self.GiveHint(genes.factors, genes.fitness)
 
     def Sort(self) -> None:
-        self.genes.sort(key=lambda genes: genes.fitness)
+        """``Sort``: the fittest first, and genes as fit as each other as ``std::sort`` has them.
+
+        A fitness that counts events has many equals, and which of them are in the better half
+        is who the next generation's parents are.
+        """
+        order = libcxxsort.order([genes.fitness for genes in self.genes])
+        self.genes = [self.genes[index] for index in order]
 
     def GetGenes(self, index: int) -> Genes:
         return self.genes[index]

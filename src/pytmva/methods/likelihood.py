@@ -15,6 +15,7 @@ from __future__ import annotations
 from typing import Any, ClassVar
 
 import numpy as np
+from pymaths.contraction import fmuladd
 
 from .. import hists
 from ..dataset import Events
@@ -180,18 +181,20 @@ class MethodLikelihood(Method):
                 output.write(directory, histogram)
             output.write(directory, self._check(pdf_s, index))
             for histogram in (sig, bgd):
-                output.write(
-                    directory,
-                    hists.renamed(histogram.copy(), histogram.name + "_nice", histogram.title),
-                )
+                nice = hists.renamed(histogram.copy(), histogram.name + "_nice", histogram.title)
+                if nice.axes[0].nbins > 100:
+                    nice = nice.rebin(5)
+                    nice.scale(1.0 / 5)
+                output.write(directory, nice)
 
     def _check(self, pdf: PDF, index: int) -> Any:
         """``<var>_additional_check``: the signal density sampled in 15000 steps."""
         stem = f"{self.dsi.variables[index].label}_additional_check"
         axis = pdf.fine.axes[0]
-        low, high = float(np.float32(axis.low)), float(np.float32(axis.high))
-        made = hists.book(stem, stem, 15000, low, high)
-        x = (np.arange(15000) + 0.5) * ((high - low) / 15000) + low
+        low, high = np.float32(axis.low), np.float32(axis.high)
+        made = hists.book(stem, stem, 15000, float(low), float(high))
+        step = float((high - low) / np.float32(15000))
+        x = fmuladd(np.arange(15000) + 0.5, step, float(low))
         hists.set_bins(made, np.concatenate(([0.0], pdf.value(x), [0.0])), entries=15000)
         return made
 

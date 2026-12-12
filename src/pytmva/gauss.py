@@ -15,7 +15,7 @@ from typing import Any
 
 import numpy as np
 
-from . import hists
+from . import errfunc, hists
 from .dataset import Events, as_float
 from .pdf import PDF, PDFSettings
 from .transforms import Transform
@@ -30,13 +30,6 @@ EDGE_EPS = np.float32(1.0e-4)
 SQRT2 = 1.414213562
 #: The furthest the cumulant is let go from 0 and 1, and ``ErfInverse``'s argument from +-1.
 CUMULANT_EDGE, ERF_EDGE = 10e-10, 0.99999999
-
-def _inverse(values: Any) -> Any:
-    """The inverse normal CDF, element-wise - ``statistics`` costs 300 ms at import, so it is
-    imported the first time a cumulant is converted back."""
-    import statistics
-
-    return np.vectorize(statistics.NormalDist().inv_cdf, otypes=[np.float64])(values)
 
 
 def _edges(values: Any, weights: Any) -> list[float]:
@@ -95,7 +88,7 @@ class Gauss(Transform):
                 columns.append(cumulant)
                 continue
             argument = np.clip(2.0 * cumulant - 1.0, -ERF_EDGE, ERF_EDGE)
-            columns.append(SQRT2 * _inverse((argument + 1.0) / 2.0) / np.sqrt(2.0))
+            columns.append(SQRT2 * errfunc.erf_inverse(argument))
         return as_float(np.column_stack(columns)) if columns else values
 
 
