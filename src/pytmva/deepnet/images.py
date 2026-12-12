@@ -28,7 +28,7 @@ class Window:
             if left < 0 or step <= 0 or left % step:
                 raise ValueError(
                     "Not compatible hyper parameters for layer - (imageDim, filterDim, padding, "
-                    f"stride) {image} , {size} , {pad} , {step}"
+                    f"stride) {image}, {size}, {pad}, {step}"
                 )
             found.append(left // step + 1)
         return found[0], found[1]

@@ -41,8 +41,6 @@ OPERATORS = {
     ast.Div: operator.floordiv,
     ast.FloorDiv: operator.floordiv,
 }
-#: The layer kinds TMVA's DL has that this does not.
-REFUSED = ("CONV", "MAXPOOL", "RNN", "LSTM", "GRU", "BNORM", "PADDING2D")
 #: The layer kinds that only change the shape of the values, having no weights of their own.
 SHAPE_ONLY = ("RESHAPE",)
 
@@ -88,7 +86,6 @@ def _shape_only(layer: str) -> bool:
 def _dense_layer(layer: str, nvar: int) -> tuple[int, str]:
     """One ``DENSE|width|activation`` layer's width and activation - ``tanh`` if it names none."""
     parts = [part.strip() for part in layer.split("|") if part.strip()]
-    _refuse(parts)
     activation, width = "tanh", 0
     for part in (part for part in parts if part.upper() != "DENSE"):
         if part.lower() in ACTIVATIONS:
@@ -96,15 +93,6 @@ def _dense_layer(layer: str, nvar: int) -> tuple[int, str]:
         else:
             width = _width(part, nvar)
     return width, activation
-
-
-def _refuse(parts: list[str]) -> None:
-    """The refusal of a layer of a kind TMVA's DL has and this does not."""
-    if parts and parts[0].upper() in REFUSED:
-        raise ValueError(
-            f"a {parts[0].upper()} layer is a kind of TMVA DL layer xrdroot does not have; "
-            "it has DENSE layers"
-        )
 
 
 #: ``ERegularization``, as the training phase's header prints it.
