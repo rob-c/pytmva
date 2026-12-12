@@ -1,4 +1,4 @@
-"""TMVA's decision trees as arrays: made from scikit-learn's, written and read as TMVA's XML.
+"""TMVA's decision trees as arrays: walked by events, written and read as TMVA's XML.
 
 A BDT's forest is written as TMVA writes it - a ``<BinaryTree>`` of nested
 ``<Node>`` elements, each with the variable it cuts on (``IVar``), the cut,
@@ -18,7 +18,7 @@ import numpy as np
 
 from .xmlfile import Node, number
 
-__all__ = ["Packed", "Tree", "forest_responses", "from_sklearn", "read_tree"]
+__all__ = ["Packed", "Tree", "forest_responses", "read_tree"]
 
 
 @dataclass
@@ -37,6 +37,27 @@ class Tree:
     rms: Any = None
     #: For a node cutting on a Fisher discriminant, its coefficients - the offset last.
     fisher: dict[int, Any] = field(default_factory=dict)
+
+    def cleaned(self, limit: float) -> Tree:
+        """``CleanTree``: without the cuts whose two sides end in leaves of one type.
+
+        A node made a leaf so keeps its cut, and only its variable is taken from it; the
+        nodes that are left are numbered again in the order they were in.
+        """
+        var, ntype = self.var.copy(), self.ntype.copy()
+        left, right = self.left.copy(), self.right.copy()
+        kept = np.ones(len(var), dtype=bool)
+        for node in range(len(var) - 1, -1, -1):  # every node is numbered before its daughters
+            sides = left[node], right[node]
+            if sides[0] >= 0 and ntype[sides[0]] * ntype[sides[1]] > 0:
+                var[node] = left[node] = right[node] = -1
+                ntype[node] = 1 if self.purity[node] > limit else -1
+                kept[list(sides)] = False
+        number = np.append(np.cumsum(kept) - 1, -1)
+        return Tree(
+            var[kept], self.cut[kept], self.ctype[kept], number[left[kept]], number[right[kept]],
+            self.response[kept], self.purity[kept], ntype[kept], self.depth[kept], self.rms[kept],
+        )  # fmt: skip
 
     def leaves(self, values: Any) -> Any:
         """The node each event ends in."""
@@ -148,50 +169,6 @@ def read_tree(element: Any) -> Tree:
         _column(rows, "depth", 0, int),
         _single(_column(rows, "rms", 0.0, float)),
         _fisher(rows),
-    )
-
-
-def _above(threshold: Any) -> Any:
-    """The least single-precision number above each threshold: a cut ``x >= cut`` iff ``x > t``."""
-    single = np.asarray(threshold, dtype=np.float32)
-    return np.where(single > threshold, single, np.nextafter(single, np.float32(np.inf)))
-
-
-def from_sklearn(
-    fitted: Any, signal_column: int | None, limit: float, response: Any = None
-) -> Tree:
-    """A scikit-learn tree as TMVA's: its cuts, purities, leaf types and leaf responses.
-
-    ``signal_column`` is the class column holding the signal in the tree's
-    values, for a classification tree; ``response`` the value each node
-    answers with, for the boosted regression trees gradient boosting makes.
-    """
-    inner = fitted.tree_
-    left, right = inner.children_left.copy(), inner.children_right.copy()
-    leaf = left < 0
-    values = inner.value[:, 0, :]
-    if signal_column is None:
-        purity = np.zeros(len(left))
-    else:
-        totals = values.sum(axis=1)
-        purity = np.where(totals > 0, values[:, signal_column] / np.where(totals > 0, totals, 1), 0)
-    ntype = np.where(leaf, np.where(purity > limit, 1, -1), 0)
-    depth = np.zeros(len(left), dtype=np.int64)
-    for node in range(len(left)):
-        if not leaf[node]:
-            depth[left[node]] = depth[right[node]] = depth[node] + 1
-    cut = np.where(leaf, 0.0, _above(inner.threshold)).astype(np.float64)
-    made_response = np.full(len(left), -99.0) if response is None else np.asarray(response, float)
-    return Tree(
-        np.where(leaf, -1, inner.feature),
-        cut,
-        np.ones(len(left), dtype=np.int64),
-        np.where(leaf, -1, left),
-        np.where(leaf, -1, right),
-        np.float32(made_response).astype(np.float64),
-        np.float32(purity).astype(np.float64),
-        ntype,
-        depth,
     )
 
 

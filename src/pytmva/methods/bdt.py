@@ -1,16 +1,15 @@
-"""``BDT``: boosted decision trees - TMVA's boosting over scikit-learn's trees.
+"""``BDT``: boosted decision trees, grown and boosted as TMVA does it.
 
 ``BoostType=AdaBoost`` (the default for classification), ``RealAdaBoost``,
 ``Bagging`` and ``Grad`` for classification; ``Grad`` for several classes;
 ``AdaBoostR2`` (the default) and ``Grad`` for regression - each with TMVA's
 options: ``NTrees``, ``MaxDepth``, ``MinNodeSize`` (a leaf's least share of
-the weight), ``AdaBoostBeta``, ``Shrinkage``, ``UseBaggedBoost`` and
-``BaggedSampleFraction``, ``SeparationType`` (``GiniIndex`` or
-``CrossEntropy``, scikit-learn's two), ``UseRandomisedTrees``/``UseNvars``,
-``RegressionLossFunctionBDTG`` and ``HuberQuantile``. ``nCuts`` has no
-counterpart: scikit-learn cuts at the best point, not on a grid. The forest
-is written as TMVA's ``<BinaryTree>`` XML, and TMVA's own BDT weight files
-are read and evaluated too.
+the weight), ``nCuts``, ``AdaBoostBeta``, ``Shrinkage``, ``UseBaggedBoost``
+and ``BaggedSampleFraction``, ``SeparationType``,
+``UseRandomisedTrees``/``UseNvars``, ``RegressionLossFunctionBDTG`` and
+``HuberQuantile``. The trees are :mod:`~pytmva.growing`'s, which cuts where
+TMVA cuts, so a forest trained here is the forest TMVA trains. It is written
+as TMVA's ``<BinaryTree>`` XML, and TMVA's own weight files are read too.
 """
 
 from __future__ import annotations
@@ -19,7 +18,7 @@ from typing import Any, ClassVar
 
 import numpy as np
 
-from .. import boosting
+from .. import boosting, hists
 from ..dataset import Events
 from ..log import Logger
 from ..method import CLASSIFICATION, MULTICLASS, REGRESSION, Method
@@ -28,11 +27,27 @@ from ..xmlfile import Node, children
 
 __all__ = ["MethodBDT"]
 
-#: ``SeparationType`` as scikit-learn's ``criterion``.
-CRITERIA = {"giniindex": "gini", "giniindexwithlaplace": "gini", "crossentropy": "entropy"}
-
 #: The options a regression's forest has other defaults of, as ``MethodBDT::Init`` sets them.
-REGRESSION_DEFAULTS = {"MaxDepth": 50, "BoostType": "AdaBoostR2", "MinNodeSize": "0.2%"}
+REGRESSION_DEFAULTS = {
+    "MaxDepth": 50,
+    "BoostType": "AdaBoostR2",
+    "MinNodeSize": "0.2%",
+    "SeparationType": "RegressionVariance",
+}
+#: What each regression loss function calls itself.
+LOSSES = {
+    "huber": "Huber",
+    "leastsquares": "LeastSquares",
+    "absolutedeviation": "AbsoluteDeviation",
+}
+#: The options ``ProcessOptions`` puts in lower case, as they are then written out.
+LOWERED = (
+    "AdaBoostR2Loss",
+    "NegWeightTreatment",
+    "PruneMethod",
+    "RegressionLossFunctionBDTG",
+    "SeparationType",
+)
 
 
 class MethodBDT(Method):
@@ -84,14 +99,99 @@ class MethodBDT(Method):
         if regression:
             self.yes_no = False
         self.forest = boosting.Forest()
+        self._settle(boost)
+
+    def _settle(self, boost: str) -> None:
+        """The options as ``ProcessOptions`` leaves them, which is how they are written out."""
+        options = self.option_values
+        options.update(BoostType=self.boost, UseYesNoLeaf=self.yes_no)
+        #: Was the treatment of negative weights one gradient boosting does not have?
+        self.prays = boost == "Grad" and options["NegWeightTreatment"] == "InverseBoostNegWeights"
+        if self.prays:
+            options["NegWeightTreatment"] = "Pray"
+        for name in LOWERED:
+            options[name] = str(options[name]).lower()
+        self._settle_deprecated()
+        #: Was a regression asked to try every cut, which it cannot?
+        self.ungridded = self.analysis == REGRESSION and options["nCuts"] < 0
+        if self.ungridded:
+            options["nCuts"] = 20
+        if self.boost == "Bagging" or options["UseBaggedGrad"]:
+            options["UseBaggedBoost"] = True
+
+    def _settle_deprecated(self) -> None:
+        """The options that say in an older way what another one says now."""
+        options = self.option_values
+        # Both names are of one variable, which keeps what either of them last set it to.
+        fraction = options["BaggedSampleFraction"]
+        if self.options.given("GradBaggingFraction"):
+            fraction = options["GradBaggingFraction"]
+        options.update(BaggedSampleFraction=fraction, GradBaggingFraction=fraction)
+        if options["NNodesMax"] > 0:
+            nodes, options["MaxDepth"] = 1, 0
+            while nodes < options["NNodesMax"]:
+                nodes *= 3
+                options["MaxDepth"] += 1
+
+    def _warn_deprecated(self) -> None:
+        """What ``ProcessOptions`` says of the deprecated options it was given."""
+        options = self.option_values
+        if options["NNodesMax"] > 0:
+            self.log.warning(
+                f"You have specified a deprecated option *NNodesMax={options['NNodesMax']}* \n "
+                f"this has been translated to MaxDepth={options['MaxDepth']}"
+            )
+        if options["UseNTrainEvents"] > 0:
+            fraction = options["UseNTrainEvents"] / len(self.loader.dataset().train)
+            options.update(BaggedSampleFraction=fraction, GradBaggingFraction=fraction)
+            self.log.warning(
+                "You have specified a deprecated option "
+                f"*UseNTrainEvents={options['UseNTrainEvents']}* \n this has been translated to "
+                f"BaggedSampleFraction={fraction:g}(%)"
+            )
+        if options["UseBaggedGrad"]:
+            self.log.warning(
+                "You have specified a deprecated option *UseBaggedGrad* --> please use  "
+                "*UseBaggedBoost* instead"
+            )
+
+    def _absolute_size(self) -> None:
+        """``nEventsMin``: a least number of events in a node, read as a share of the sample."""
+        count = self.option_values["nEventsMin"]
+        if count <= 0:
+            return
+        share = float(np.float32(count * 100.0 / len(self.loader.dataset().train)))
+        self.log.warning(
+            f"You have explicitly set ** nEventsMin = {count} ** the min absolute number \n"
+            "of events in a leaf node. This is DEPRECATED, please use the option \n"
+            "*MinNodeSize* giving the relative number as percentage of training \n"
+            f"events instead. \nnEventsMin={count}--> MinNodeSize={share:g}%"
+        )
+        self.log.warning(
+            "Note also that explicitly setting *nEventsMin* so far OVERWRITES the option "
+            f"recommended \n *MinNodeSize* = {self.opt('MinNodeSize')} option !!"
+        )
+        self.option_values["MinNodeSize"] = f"{share:g}"
 
     def booked(self) -> None:
-        if str(self.opt("BoostType")) == "Grad" and not self.options.given("NegWeightTreatment"):
+        self._absolute_size()
+        if self.prays:
             self.log.info(
                 "the option NegWeightTreatment=InverseBoostNegWeights does not exist for "
                 "BoostType=Grad"
             )
             self.log.info("--> change to new default NegWeightTreatment=Pray")
+        self._warn_deprecated()
+        if self.ungridded:
+            self.log.warning(
+                "Sorry, the option of nCuts<0 using a more elaborate node splitting algorithm "
+            )
+            self.log.warning("is not implemented for regression analysis ! ")
+            self.log.warning(
+                "--> I switch do default nCuts = 20 and use standard node splitting"
+            )
+        if self.opt("UseRandomisedTrees"):
+            self.log.info(" Randomised trees use no pruning")
         super().booked()
 
     def settings(self) -> boosting.Settings:
@@ -99,7 +199,7 @@ class MethodBDT(Method):
         return boosting.Settings(
             ntrees=int(self.opt("NTrees")),
             max_depth=int(self.opt("MaxDepth")),
-            min_node=float(text) / 100.0,
+            min_node=float(np.float32(text)) / 100.0,
             boost=self.boost,
             beta=float(self.opt("AdaBoostBeta")),
             shrinkage=float(self.opt("Shrinkage")),
@@ -107,10 +207,17 @@ class MethodBDT(Method):
             fraction=float(self.opt("BaggedSampleFraction")),
             yes_no=self.yes_no,
             purity_limit=float(self.opt("NodePurityLimit")),
-            criterion=CRITERIA.get(str(self.opt("SeparationType")).lower(), "gini"),
+            cuts=int(self.opt("nCuts")),
+            separation=str(self.opt("SeparationType")).lower(),
             randomised=bool(self.opt("UseRandomisedTrees")),
             nvars=int(self.opt("UseNvars")),
+            poisson_nvars=bool(self.opt("UsePoissonNvars")),
+            integers=tuple(
+                i for i, variable in enumerate(self.dsi.variables) if variable.vartype == "I"
+            ),
+            signal_share=float(self.opt("SigToBkgFraction")),
             loss=str(self.opt("RegressionLossFunctionBDTG")),
+            normalise=not self.opt("SkipNormalization"),
             huber_quantile=float(self.opt("HuberQuantile")),
             r2_loss=str(self.opt("AdaBoostR2Loss")).lower(),
             inverse_negative=str(self.opt("NegWeightTreatment")).lower()
@@ -123,15 +230,25 @@ class MethodBDT(Method):
             events = events.take(events.weights > 0)
         settings = self.settings()
         signal = events.classes == self.dsi.GetSignalClassIndex()
-        if self.analysis == CLASSIFICATION:
+        if self.analysis == CLASSIFICATION and settings.normalise:
             self._announce(signal, events.weights)
         if self.analysis == REGRESSION:
-            self.log.info(f"Regression Loss Function: {settings.loss}")
+            self.log.info(f"Regression Loss Function: {LOSSES.get(settings.loss, settings.loss)}")
         self.log.info(f"Training {settings.ntrees} Decision Trees ... patience please")
+        if settings.cuts <= 0 and settings.boost == "Grad":
+            for _ in range(settings.ntrees * self._trees_a_step()):
+                Logger("DecisionTree").warning(
+                    f" You had chosen the training mode using optimal cuts, not\n"
+                    f" based on a grid of {boosting.UNGRIDDED} by setting the option NCuts < 0\n"
+                    f" as this doesn't exist yet, I set it to {boosting.UNGRIDDED} and use the grid"
+                )
         self.forest = self._grow(settings, events, signal)
 
+    def _trees_a_step(self) -> int:
+        return self.dsi.GetNClasses() if self.analysis == MULTICLASS else 1
+
     def _announce(self, signal: Any, weights: Any) -> None:
-        boost = boosting.normalised(signal, weights)
+        boost = boosting.normalised(signal, weights, float(self.opt("SigToBkgFraction")))
         reweighted_s = float(np.sum((weights * boost)[signal]))
         reweighted_b = float(np.sum((weights * boost)[~signal]))
         self.log.header(f"#events: (reweighted) sig: {reweighted_s:g} bkg: {reweighted_b:g}")
@@ -215,18 +332,59 @@ class MethodBDT(Method):
         if output.silent:
             return
         self.log.info(f"{output.GetName()}:/{directory}")
-        count = len(self.forest.trees)
+        monitored = np.array(self.forest.monitored).reshape(-1, 2)
+        if self.analysis == MULTICLASS:
+            monitored = monitored[:0]  # nothing is recorded of the trees of several classes
         columns = {
-            "iTree": np.arange(count, dtype=np.int32),
-            "boostWeight": np.asarray(self.forest.weights, dtype=np.float64),
-            "errorFraction": np.asarray(self.forest.errors[:count], dtype=np.float64),
+            "iTree": np.arange(len(monitored), dtype=np.int32),
+            "boostWeight": monitored[:, 0],
+            "errorFraction": monitored[:, 1],
         }
         output.write_tree(directory, "MonitorNtuple", columns, "BDT variables")
+
+    def training_results(self) -> list[Any]:
+        """What ``Train`` books to watch the boosting: the weights, the errors, the sizes."""
+        if self.analysis == MULTICLASS:
+            return []
+        name, forest, ntrees = self.dsi.name, self.forest, int(self.opt("NTrees"))
+        high, title = 30.0, "AdaBooost weight distribution"
+        if self.analysis == REGRESSION:
+            high, title = 1.0, "Boost event weights distribution"
+        weights = hists.book(f"{name}_BoostWeight", f"{title};boost weight", 100, 0.0, high)
+        weights.fill(np.asarray(forest.factors, dtype=np.float64))
+        sizes = [len(tree.var) for tree in forest.trees]
+        boosted = [entry for entry in forest.monitored if entry != (0.0, 0.0)]
+        shown = [
+            1.0 / weight if self.analysis == REGRESSION else weight for weight, _ in boosted
+        ]
+        made = [weights]
+        for stem, what, label, values, kind in (
+            ("BoostWeightVsTree", "Boost weights vs tree", "boost weight", shown, "F"),
+            (
+                "ErrFractHist",
+                "error fraction vs tree number",
+                "error fraction",
+                [error for _, error in boosted],
+                "F",
+            ),
+            (f"{name}_NodesBeforePruning", "nodes before pruning", "#tree nodes", sizes, "I"),
+            (f"{name}_NodesAfterPruning", "nodes after pruning", "#tree nodes", sizes, "I"),
+        ):
+            histogram = hists.book(stem, f"{what};#tree;{label}", ntrees, 0.0, float(ntrees), kind)
+            contents = np.zeros(ntrees + 2)
+            contents[1 : len(values) + 1] = values
+            hists.set_bins(histogram, contents, entries=len(values))
+            made.append(histogram)
+        return made
 
     # -- the weight file ------------------------------------------------------------------
 
     def add_weights(self, node: Node) -> None:
-        weights = node.add("Weights", NTrees=len(self.forest.trees), AnalysisType=self.analysis)
+        # A tree that is fitted to a target is a regression's, whatever the forest is for.
+        kind = CLASSIFICATION
+        if self.boost == "Grad" or self.analysis == REGRESSION:
+            kind = REGRESSION
+        weights = node.add("Weights", NTrees=len(self.forest.trees), AnalysisType=kind)
         for index, (tree, weight) in enumerate(
             zip(self.forest.trees, self.forest.weights, strict=False)
         ):
