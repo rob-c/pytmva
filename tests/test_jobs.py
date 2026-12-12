@@ -1,0 +1,310 @@
+"""Whole jobs and the corners of the methods: what is settled, warned of, refused and written."""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+from pymaths import contraction
+
+from pytmva import Factory, Types, errfunc, floats, hists, libcxxsort
+from pytmva.boosting import RegressionLoss
+from pytmva.envelope import Classification
+from pytmva.genetic import GeneticPopulation, Interval
+from pytmva.growing import Plan, Sample, grow
+from pytmva.log import Logger, TMVAError
+from pytmva.methods.crossvalidation import MethodCrossValidation
+from pytmva.workingset import WorkingSet
+from trees import loader, multiclass_loader, regression_loader, trained, written
+
+
+@pytest.fixture(autouse=True)
+def _here(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+
+
+def said(capsys) -> str:
+    """Everything printed so far, its line breaks and margins dropped."""
+    return " ".join(capsys.readouterr().out.split())
+
+
+def booked(options: str, data=None, analysis: str = "Classification"):
+    """A boosted decision tree booked aloud."""
+    factory = Factory("job", None, f"!V:!Silent:!Color:AnalysisType={analysis}")
+    return factory, factory.BookMethod(data or loader(), Types.kBDT, "M", options)
+
+
+def test_randomised_trees_look_at_some_of_the_variables_and_are_not_pruned(capsys):
+    factory, method = booked("NTrees=4:MaxDepth=3:UseRandomisedTrees:UseNvars=1")
+    factory.TrainAllMethods()
+    assert "Randomised trees use no pruning" in said(capsys)
+    assert len({int(tree.var[0]) for tree in method.forest.trees}) > 1
+
+
+@pytest.mark.parametrize("poisson", [True, False])
+def test_a_tree_of_a_variable_a_node_uses_no_other_in_that_node(poisson):
+    rng = np.random.default_rng(1)
+    values = rng.normal(size=(200, 4)).astype(np.float32)
+    sample = Sample(values, values.sum(axis=1) > 0, np.ones(200))
+    plan = Plan(nvars=1, poisson_nvars=poisson, separation="misclassificationerror")
+    tree, importance = grow(plan, sample, 5)
+    assert len(tree.var) > 1
+    assert importance.sum() == pytest.approx(1.0)
+
+
+def test_a_sample_with_no_room_for_a_cut_is_one_leaf():
+    same = Sample(np.zeros((20, 2), np.float32), np.arange(20) % 2 == 0, np.ones(20))
+    for cuts in (20, -1):
+        tree, importance = grow(Plan(cuts=cuts), same)
+        assert len(tree.var) == 1
+        assert not importance.any()
+
+
+def test_a_regression_asked_for_every_cut_is_given_twenty(capsys):
+    _, method = booked("NTrees=2:nCuts=-1", regression_loader(), "Regression")
+    assert "I switch do default nCuts = 20" in said(capsys)
+    assert method.settings().cuts == 20
+
+
+def test_gradient_boosting_asked_for_every_cut_tries_two_hundred_and_says_so(capsys):
+    factory, _ = booked("NTrees=2:BoostType=Grad:nCuts=-1")
+    factory.TrainAllMethods()
+    assert said(capsys).count("as this doesn't exist yet, I set it to 200 and use the grid") == 2
+
+
+def test_the_envelope_trains_each_method_in_silence_and_writes_its_files(capsys, tmp_path):
+    made = Classification(loader(), "!V:!Silent")
+    made.BookMethod("Fisher", "F", "Fisher")
+    made.BookMethod(Types.kCuts, "C", "FitMethod=MC:SampleSize=200")
+    made.Evaluate()
+    assert "Loading booked method: Fisher F" in said(capsys)
+    assert {result.GetMethodTitle() for result in made.GetResults()} == {"F", "C"}
+    files = {path.name for path in (tmp_path / "ds/weights").iterdir()}
+    assert {"Classification_F.weights.xml", "Classification_F.class.C"} <= files
+
+
+def test_an_envelope_told_to_keep_no_model_writes_none(tmp_path):
+    made = Classification(loader(), "!V:Silent:!ModelPersistence")
+    made.BookMethod("Fisher", "F", "Fisher")
+    made.Evaluate()
+    assert not list(tmp_path.rglob("*.weights.xml"))
+
+
+def test_a_category_trains_a_method_for_each_region():
+    factory = Factory("job", None, "!V:Silent:!Color:AnalysisType=Classification")
+    method = factory.BookMethod(loader(spectator=True), Types.kCategory, "M", "")
+    method.AddMethod("x<0", "x:y", Types.kFisher, "Low", "Fisher")
+    method.AddMethod("x>=0", "", Types.kFisher, "High", "Fisher")
+    factory.TrainAllMethods()
+    text = written("weights.xml")
+    assert 'Cut="x&lt;0"' in text and 'Variables="x:y"' in text
+    first, second = (sub["method"] for sub in method.subs)
+    assert first.n_train + second.n_train == 200
+
+
+def test_the_options_of_a_method_the_declarations_do_not_name_are_listed_after_them():
+    factory = Factory("job", None, "!V:Silent:!Color:AnalysisType=Classification")
+    method = factory.BookMethod(loader(), Types.kCategory, "M", "")
+    method.option_values["Extra"] = 3
+    assert ("Extra", False, [3], "") in method.written_options()
+
+
+@pytest.mark.parametrize(
+    ("options", "complaint"),
+    [
+        ("Kernel=Cubic", "Cubic is not a recognised kernel function"),
+        ("Kernel=MultiGauss:GammaList=1,2", "Fewer gammas than input variables"),
+        ("IgnoreNegWeightsInTraining", "not yet available for method: SVM"),
+    ],
+)
+def test_a_support_vector_machine_refuses_what_it_cannot_do(options, complaint, capsys):
+    with pytest.raises(TMVAError, match=complaint):
+        trained(Types.kSVM, options)
+
+
+def test_a_regression_by_support_vectors_follows_its_target():
+    method = trained(Types.kSVM, "Gamma=1:C=10:VarTransform=N", regression_loader(), "Regression")
+    train = method.loader.dataset().train
+    answers = np.ravel(method.mva(train))
+    assert np.corrcoef(answers, train.targets[:, 0])[0, 1] > 0.9
+    assert "<SupportVector " in written("weights.xml")
+
+
+@pytest.mark.parametrize("fuses", [True, False])
+def test_four_products_are_rounded_each_and_a_fifth_as_the_machine_adds_it(monkeypatch, fuses):
+    monkeypatch.setattr(contraction, "CONTRACTS", fuses)
+    f32 = np.float32
+    a, b = f32(1.0) + f32(2.0**-12), f32(1.0) - f32(2.0**-12)
+    exact = float(a) * float(b)
+    assert floats.dot(f32(-1.0), [(a, b)]) == (f32(exact - 1.0) if fuses else f32(exact) - f32(1))
+    assert floats.dot(f32(0.0), [(a, b)] * 4) == f32(4) * f32(exact)
+    assert floats.fused(np.array([a]), b, f32(-1)).dtype == np.float32
+
+
+def test_the_inverse_error_function_undoes_the_error_function():
+    x = np.array([-0.999, -0.3, 0.0, 1e-9, 0.5, 0.99999])
+    assert errfunc.erf(errfunc.erf_inverse(x)) == pytest.approx(x, abs=1e-9)
+
+
+def test_a_working_set_stops_at_the_most_rounds_it_is_allowed(capsys):
+    method = trained(Types.kSVM, "Gamma=0.25:MaxIter=1:VarTransform=Norm")
+    capsys.readouterr()
+    Factory("job", None, "!V:!Silent:!Color:AnalysisType=Classification")
+    method.train(method.handler.apply(method.loader.dataset().train))
+    assert "Max number of iterations exceeded" in said(capsys)
+
+
+@pytest.mark.parametrize("fuses", [True, False])
+def test_a_separable_working_set_is_settled_on_its_nearest_events(monkeypatch, fuses):
+    monkeypatch.setattr(contraction, "CONTRACTS", fuses)
+    places = np.array([-3.0, -1.0, 1.0, 3.0] * 2, np.float32)
+    flags = np.where(places < 0, -1, 1)
+    made = WorkingSet(
+        np.outer(places, places).astype(np.float32), flags, np.ones(8, np.float32), 0.001
+    )
+    made.solve(100, Logger("SVWorkingSet"))
+    slope = float(np.sum(made.alpha * flags * places))
+    assert abs(slope) == pytest.approx(1.0, abs=0.01)
+    assert made.bias == pytest.approx(0.0, abs=0.01)
+
+
+def test_a_population_is_sorted_as_the_library_sorts():
+    population = GeneticPopulation([Interval(0.0, 1.0)], 30)
+    fitness = [float(index % 3) for index in range(30)]
+    for genes, value in zip(population.genes, fitness, strict=True):
+        genes.fitness = value
+    before = list(population.genes)
+    population.Sort()
+    assert population.genes == [before[index] for index in libcxxsort.order(fitness)]
+
+
+def test_a_likelihood_of_many_bins_has_its_nice_histograms_rebinned():
+    class Kept:
+        def __init__(self):
+            self.made = []
+
+        def GetName(self):
+            return "out.root"
+
+        def write(self, where, histogram):
+            self.made.append(histogram)
+
+    method, output = trained(Types.kLikelihood, "NAvEvtPerBin=1:Nbins=200"), Kept()
+    method.monitoring(output, "here")
+    nice = [h for h in output.made if h.name.endswith("_nice")]
+    assert nice and all(h.axes[0].nbins == 40 for h in nice)
+    assert isinstance(nice[0], hists.Histogram)
+
+
+class Folder:
+    """A directory of a file in memory, or the file: what is written to it, under its path."""
+
+    def __init__(self, path: str, kept: dict) -> None:
+        self.path, self.kept = path, kept
+
+    def GetName(self) -> str:
+        return self.path
+
+    def GetDirectory(self, name: str) -> None:
+        return None
+
+    def mkdir(self, name: str, title: str) -> Folder:
+        return Folder(f"{self.path}/{name}", self.kept)
+
+    def _writable(self) -> Folder:
+        return self
+
+    def _note_key(self, *_: object) -> None:
+        """Nothing lists the keys here."""
+
+    def write(self, name: str, what: object, title: str = "") -> None:
+        self.kept[f"{self.path}/{name}"] = what
+
+
+def writing(kind: int, options: str, data=None, analysis: str = "Classification", regions=()):
+    """What a Factory writes of one method from its booking to its evaluation."""
+    kept: dict = {}
+    factory = Factory("job", Folder("out", kept), f"!V:Silent:!Color:AnalysisType={analysis}")
+    method = factory.BookMethod(data or loader(), kind, "M", options)
+    for cut in regions:
+        method.AddMethod(cut, "", Types.kFisher, f"F{cut[1]}", "Fisher")
+    factory.TrainAllMethods()
+    factory.TestAllMethods()
+    factory.EvaluateAllMethods()
+    return kept
+
+
+def test_the_boosting_of_several_classes_leaves_an_empty_ntuple(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(
+        "pytmva.output.Output.write_tree",
+        lambda self, path, name, columns, title="": seen.update({name: columns}),
+    )
+    options = "NTrees=3:MaxDepth=2:BoostType=Grad"
+    kept = writing(Types.kBDT, options, multiclass_loader(), "Multiclass")
+    assert len(seen["MonitorNtuple"]["iTree"]) == 0
+    assert any("/Method_BDT/M/" in path for path in kept)
+
+
+def test_a_region_writes_its_method_beneath_the_category(monkeypatch):
+    monkeypatch.setattr("pytmva.output.Output.write_tree", lambda *_, **__: None)
+    kept = writing(Types.kCategory, "", regions=("x<0", "x>=0"))
+    assert any(path.startswith("out/ds/Method_Category/M") for path in kept)
+
+
+@pytest.mark.parametrize("boost", ["AdaBoost", "Grad"])
+def test_boosting_that_skips_the_normalisation_starts_from_the_weights_given(boost):
+    found = []
+    for more in ("", ":SkipNormalization"):
+        data = loader()
+        data.PrepareTrainingAndTestTree("", "nTrain_Signal=50:SplitMode=Random:NormMode=None:!V")
+        trained(Types.kBDT, f"NTrees=3:BoostType={boost}{more}", data)
+        found.append(written("weights.xml").partition("<Weights")[2])
+    assert found[0] != found[1]
+
+
+@pytest.mark.parametrize(
+    ("model", "missing"), [("ModRule", "NO LINEAR TERMS"), ("ModLinear", "NO RULES")]
+)
+def test_a_rule_fit_of_one_kind_of_term_says_in_its_class_it_has_none_of_the_other(model, missing):
+    trained(Types.kRuleFit, f"Model={model}:nTrees=10:MinImp=0.5")
+    assert missing in written("class.C")
+
+
+def test_a_kernel_of_gaussians_is_of_one_width_unless_told():
+    assert trained(Types.kSVM, "Kernel=MultiGauss:VarTransform=Norm").gamma_list == "1,1,1"
+
+
+def test_events_of_both_classes_in_one_place_go_to_the_better_end_of_their_line():
+    places = np.array([-1.0, -1.0, 1.0, 1.0, 0.5, 0.5, -0.5], np.float32)
+    flags = np.array([-1, 1, 1, -1, 1, -1, -1])
+    made = WorkingSet(
+        np.outer(places, places).astype(np.float32), flags, np.ones(7, np.float32), 0.001
+    )
+    made.solve(50, Logger("SVWorkingSet"))
+    assert np.all((made.alpha >= 0) & (made.alpha <= 1))
+    assert float(np.sum(made.alpha * flags)) == pytest.approx(0.0, abs=1e-5)
+
+
+def test_a_cross_validation_answers_events_and_not_bare_values():
+    made = Factory("job", None, "!V:Silent:!Color:AnalysisType=Classification").BookMethod(
+        loader(), Types.kFisher, "M", "Fisher"
+    )
+    method = MethodCrossValidation("job", "CV", made.dsi, "", "", made.analysis)
+    with pytest.raises(TMVAError, match="which carry their spectators"):
+        method.evaluate(np.zeros((1, 3)))
+
+
+def test_a_tree_that_passes_over_its_first_variable_forgets_the_mean_of_its_target():
+    values = np.column_stack([np.zeros(50), np.linspace(0, 1, 50)]).astype(np.float32)
+    # The target changes just past the eleventh of the 21 bins' edges, so a cut can part it.
+    sample = Sample(values, np.ones(50, bool), np.ones(50), values[:, 1] > 11 / 21)
+    tree, _ = grow(Plan(separation=None, max_depth=1), sample)
+    assert tree.var[0] == 1
+    assert tree.response[0] == 0.0
+    assert sorted(tree.response[1:]) == pytest.approx([0.0, 1.0])
+
+
+def test_a_huber_loss_of_mostly_exact_answers_bounds_by_the_least_miss():
+    loss = RegressionLoss("huber", 0.5)
+    residuals = np.array([0.0] * 8 + [0.5, -3.0])
+    assert list(loss.targets(residuals, np.ones(10))[-2:]) == [0.5, -0.5]

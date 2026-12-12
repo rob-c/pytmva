@@ -1,0 +1,202 @@
+"""Methods trained here and by ROOT 6.40.04 on the same events, and asked about the same points.
+
+The numbers are what ROOT's own TMVA answered, its ``Reader`` reading the weight file its
+``Factory`` wrote, for the samples of :mod:`trees` filled into trees of doubles.
+"""
+
+from __future__ import annotations
+
+import array
+
+import numpy as np
+import pytest
+
+from pytmva import Reader, Types
+from trees import VARIABLES, multiclass_loader, regression_loader, trained
+
+CLASSIFIERS = [
+    (
+        "BDT",
+        "NTrees=20:MaxDepth=3",
+        [-0.19104859169449498, 0.35070372709564657, 0.35070372709564657, 0.23697583013961543],
+    ),
+    (
+        "BDT",
+        "NTrees=20:MaxDepth=2:BoostType=Grad:Shrinkage=0.3",
+        [-0.5735594628532683, 0.7666180740963042, 0.6194059133726295, 0.4686586218342941],
+    ),
+    (
+        "BDT",
+        "NTrees=20:MaxDepth=2:BoostType=RealAdaBoost:UseYesNoLeaf=False:"
+        "SeparationType=CrossEntropy",
+        [0.38897066177107187, 0.6010133604237243, 0.5456723711467223, 0.6500080424273099],
+    ),
+    (
+        "BDT",
+        "NTrees=10:MaxDepth=3:SeparationType=GiniIndexWithLaplace:nCuts=-1",
+        [-0.3545675320049795, 0.4311109532034299, 0.3436224693447894, 0.06208695610562287],
+    ),
+    (
+        "BDT",
+        "NTrees=10:MaxDepth=3:SeparationType=SDivSqrtSPlusB:DoBoostMonitor",
+        [-0.2887436515948197, 0.13121678659518596, 0.29840762691324846, 0.2909882634017936],
+    ),
+    (
+        "BDT",
+        "NTrees=10:MaxDepth=3:UseBaggedBoost:BaggedSampleFraction=0.6",
+        [0.1747357540852601, 0.5955624297691162, 0.37908012648345324, 0.2466542880629648],
+    ),
+    (
+        "BDT",
+        "NTrees=20:MaxDepth=3:PruneMethod=CostComplexity:PruneStrength=2",
+        [-0.19104859169449498, 0.35070372709564657, 0.35070372709564657, 0.23697583013961543],
+    ),
+    (
+        "BDT",
+        "NTrees=20:MaxDepth=3:NegWeightTreatment=IgnoreNegWeightsInTraining",
+        [-0.19104859169449498, 0.35070372709564657, 0.35070372709564657, 0.23697583013961543],
+    ),
+    (
+        "SVM",
+        "Gamma=0.25:VarTransform=Norm",
+        [0.4889635863557128, 0.5660427811592412, 0.5988886604103378, 0.6036434504175598],
+    ),
+    (
+        "SVM",
+        "Kernel=Polynomial:Order=2:Theta=1:C=0.5:Tol=0.001:VarTransform=Norm",
+        [0.4866381286229193, 0.5860673252420769, 0.6074622646918062, 0.585136868079784],
+    ),
+    (
+        "SVM",
+        "Kernel=MultiGauss:GammaList=0.5,1,2:VarTransform=Norm",
+        [0.449110777155436, 0.6312264964302596, 0.6933334604809005, 0.671020329747191],
+    ),
+    (
+        "SVM",
+        "Kernel=Sum:KernelList=RBF+Polynomial:Gamma=0.5:VarTransform=Norm",
+        [0.4342525609381986, 0.6347949534370827, 0.694269425226198, 0.657166712215992],
+    ),
+    (
+        "BDT",
+        "NTrees=5:MaxDepth=3:nEventsMin=20",
+        [-0.24924752838151681, 1.0, 0.24924752838151681, 0.24924752838151681],
+    ),
+    (
+        "BDT",
+        "NTrees=5:NNodesMax=9:UseNTrainEvents=100:UseBaggedGrad:BoostType=Grad",
+        [-0.39398702178888567, 0.9364707562441834, 0.9092955704961183, 0.492286764024785],
+    ),
+    (
+        "BDT",
+        "NTrees=5:MaxDepth=3:BoostType=Grad:nCuts=-1",
+        [-0.9298513497223873, 0.7858782042175485, 0.6491785993928754, 0.5722636426096464],
+    ),
+]
+
+REGRESSIONS = [
+    (
+        "BDT",
+        "NTrees=20:MaxDepth=3:BoostType=Grad:Shrinkage=0.3",
+        [21.729393005371094, 2.221550226211548, 6.437568664550781, 9.800604820251465],
+    ),
+    (
+        "BDT",
+        "NTrees=20:MaxDepth=3:BoostType=AdaBoostR2",
+        [22.845521926879883, 14.13290023803711, 14.13290023803711, 12.893256187438965],
+    ),
+    (
+        "BDT",
+        "NTrees=20:MaxDepth=3:BoostType=Grad:RegressionLossFunctionBDTG=LeastSquares",
+        [8.748385429382324, -7.1314778327941895, 2.547583818435669, -3.8348519802093506],
+    ),
+    (
+        "BDT",
+        "NTrees=20:MaxDepth=3:BoostType=Grad:"
+        "RegressionLossFunctionBDTG=AbsoluteDeviation:UseBaggedBoost:"
+        "BaggedSampleFraction=0.5",
+        [37.65616989135742, 13.46743392944336, 3.4051384925842285, 11.571834564208984],
+    ),
+    (
+        "BDT",
+        "NTrees=10:MaxDepth=3:BoostType=Bagging",
+        [31.449113845825195, 12.649961471557617, 12.649961471557617, 19.17589569091797],
+    ),
+    (
+        "BDT",
+        "NTrees=10:MaxDepth=3:BoostType=AdaBoostR2:AdaBoostR2Loss=Linear",
+        [20.224489212036133, 14.349021911621094, 14.349021911621094, 14.349021911621094],
+    ),
+    (
+        "BDT",
+        "NTrees=10:MaxDepth=3:BoostType=AdaBoostR2:AdaBoostR2Loss=Exponential",
+        [26.656476974487305, 12.44503402709961, 12.44503402709961, 12.44503402709961],
+    ),
+    (
+        "BDT",
+        "NTrees=5:MaxDepth=3:BoostType=AdaBoostR2:nCuts=-1",
+        [34.04145431518555, 10.208490371704102, 10.208490371704102, 10.208490371704102],
+    ),
+]
+
+#: Each point's chance of being of each of the three classes.
+SEVERAL = [
+    (
+        "BDT",
+        "NTrees=10:MaxDepth=2:BoostType=Grad:Shrinkage=0.3",
+        [
+            [0.32734423875808716, 0.5564723610877991, 0.11618341505527496],
+            [0.18933790922164917, 0.611981213092804, 0.19868089258670807],
+            [0.15016506612300873, 0.5185768604278564, 0.331258088350296],
+            [0.3737870156764984, 0.5142393708229065, 0.1119735985994339],
+        ],
+    ),
+    (
+        "BDT",
+        "NTrees=5:MaxDepth=3:BoostType=Grad:UseBaggedBoost:BaggedSampleFraction=0.6:"
+        "nCuts=-1",
+        [
+            [0.047343574464321136, 0.9096856117248535, 0.04297080636024475],
+            [0.362334281206131, 0.5359143018722534, 0.1017514243721962],
+            [0.01188520435243845, 0.6820608377456665, 0.30605393648147583],
+            [0.12550796568393707, 0.6537250280380249, 0.22076699137687683],
+        ],
+    ),
+]
+
+
+@pytest.fixture(autouse=True)
+def _here(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+
+
+def answers(call: str, variables: tuple[str, ...]) -> list:
+    """What a ``Reader`` of the weight file just written answers at the four points."""
+    reader = Reader("Silent:!Color")
+    cells = {name: array.array("f", [0.0]) for name in variables}
+    for name, cell in cells.items():
+        reader.AddVariable(name, cell)
+    reader.BookMVA("M", "ds/weights/job_M.weights.xml")
+    found = []
+    for at in (-1.5, -0.5, 0.25, 1.0):
+        for cell, value in zip(cells.values(), (at, 0.5 - at, 0.5 * at), strict=False):
+            cell[0] = value
+        found.append(np.ravel(list(np.ravel(getattr(reader, call)("M")))))
+    return np.squeeze(found)
+
+
+@pytest.mark.parametrize(("kind", "options", "expected"), CLASSIFIERS)
+def test_a_classifier_answers_what_roots_does(kind, options, expected):
+    trained(getattr(Types, f"k{kind}"), options)
+    assert answers("EvaluateMVA", VARIABLES) == pytest.approx(expected, rel=1e-6)
+
+
+@pytest.mark.parametrize(("kind", "options", "expected"), REGRESSIONS)
+def test_a_regression_answers_what_roots_does(kind, options, expected):
+    trained(getattr(Types, f"k{kind}"), options, regression_loader(), "Regression")
+    assert answers("EvaluateRegression", VARIABLES[:2]) == pytest.approx(expected, rel=1e-6)
+
+
+@pytest.mark.parametrize(("kind", "options", "expected"), SEVERAL)
+def test_a_classifier_of_several_classes_answers_what_roots_does(kind, options, expected):
+    trained(getattr(Types, f"k{kind}"), options, multiclass_loader(), "Multiclass")
+    assert answers("EvaluateMulticlass", VARIABLES) == pytest.approx(np.array(expected), rel=1e-6)
