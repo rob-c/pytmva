@@ -18,8 +18,9 @@ from typing import Any
 import numpy as np
 from pyhist.hist import Histogram
 
-from . import hists, libcxxsort
+from . import hists
 from .pdf import PDF, PDFSettings
+from .roccurve import Curve
 
 __all__ = [
     "ClassifierTest",
@@ -189,31 +190,12 @@ def test_classification(
     return made
 
 
-def _rates(values: Any, signal: Any, weights: Any) -> tuple[Any, Any]:
-    """``ROCCurve::ComputeSensitivity`` and ``ComputeSpecificity``, over every output value."""
-    order = libcxxsort.order(np.asarray(values, dtype=np.float32))
-    weights = np.asarray(weights, dtype=np.float32).astype(np.float64)[order]
-    signal = np.asarray(signal, dtype=bool)[order]
-    negatives = np.cumsum(np.where(signal, 0.0, weights))
-    positives = np.cumsum(np.where(signal, weights, 0.0)[::-1])[::-1]
-    total_b = negatives[-1] if len(negatives) else 0.0
-    total_s = positives[0] if len(positives) else 0.0
-    tiny = np.finfo(np.float64).tiny
-    specificity = negatives / total_b if total_b > tiny else np.zeros_like(negatives)
-    sensitivity = positives / total_s if total_s > tiny else np.zeros_like(positives)
-    return (
-        np.concatenate(([1.0], sensitivity, [0.0])),
-        np.concatenate(([0.0], specificity, [1.0])),
-    )
-
-
 def roc_integral(values: Any, signal: Any, weights: Any) -> float:
-    """``ROCCurve::GetROCIntegral``: the trapezoidal area under (1 - FNR, specificity)."""
-    sensitivity, specificity = _rates(values, signal, weights)
-    steps = np.diff(1.0 - sensitivity)
-    return float(np.sum(0.5 * steps * (specificity[:-1] + specificity[1:])))
+    """``ROCCurve::GetROCIntegral`` of events in any order."""
+    return Curve.ordered(values, signal, weights).integral()
 
 
 def roc_curve(values: Any, signal: Any, weights: Any) -> tuple[Any, Any]:
     """``ROCCurve::GetROCCurve``: the signal efficiencies and background rejections."""
-    return _rates(values, signal, weights)
+    curve = Curve.ordered(values, signal, weights)
+    return curve.sensitivity(), curve.specificity()
