@@ -262,9 +262,20 @@ def _best_cut(
         gains = _gains(made, binned, len(sample), totals)
     at = int(np.argmax(gains))
     gain = float(gains.flat[at])
+    return _written(made, row, binned, (*divmod(at, gains.shape[1]), gain), totals)
+
+
+def _written(
+    made: Grown,
+    row: dict[str, Any],
+    binned: Binned,
+    best: tuple[int, int, float],
+    totals: tuple[float, float],
+) -> float:
+    """The best cut put into the node, unless it loses; its gain."""
+    place, cut, gain = best
     if gain < 0:
         return 0.0
-    place, cut = divmod(at, gains.shape[1])
     row["var"], row["cut"] = int(binned.variables[place]), float(binned.cuts[place, cut])
     total = totals[0] + totals[1]
     made.importance[row["var"]] += gain * gain * total * total

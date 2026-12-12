@@ -75,31 +75,32 @@ def _leading(text: str) -> float:
 
 def read_phases(text: str) -> list[Phase]:
     """``TrainingStrategy``: the phases between its bars, TMVA's defaults for what is not said."""
-    made = []
-    for block in (piece for piece in text.replace(" ", "").split("|") if piece):
-        pairs = (item.split("=", 1) for item in block.split(",") if item.find("=") > 0)
-        given = {name.upper(): value for name, value in pairs}
-        found: dict[str, Any] = {
-            field: make(_leading(given[name]))
-            for name, (field, make) in NUMBERS.items()
-            if name in given
-        }
-        optimizer = given.get("OPTIMIZER", "ADAM").upper()
-        parameters = {
-            name: _leading(given[f"{optimizer}_{name}".upper()])
-            for name in PARAMETERS.get(optimizer, {})
-            if f"{optimizer}_{name}".upper() in given
-        }
-        made.append(
-            Phase(
-                **found,
-                optimizer=optimizer,
-                parameters=parameters,
-                dropout=tuple(_leading(p) for p in given.get("DROPCONFIG", "").split("+") if p),
-                regularization={"L1": "1", "L2": "2"}.get(given.get("REGULARIZATION", ""), "0"),
-            )
-        )
-    return made
+    return [_phase(block) for block in text.replace(" ", "").split("|") if block]
+
+
+def _phase(block: str) -> Phase:
+    """One phase of a strategy, from its ``name=value`` s."""
+    pairs = (item.split("=", 1) for item in block.split(",") if item.find("=") > 0)
+    given = {name.upper(): value for name, value in pairs}
+    found: dict[str, Any] = {
+        field: make(_leading(given[name]))
+        for name, (field, make) in NUMBERS.items()
+        if name in given
+    }
+    optimizer = given.get("OPTIMIZER", "ADAM").upper()
+    return Phase(
+        **found,
+        optimizer=optimizer,
+        parameters=_parameters(optimizer, given),
+        dropout=tuple(_leading(p) for p in given.get("DROPCONFIG", "").split("+") if p),
+        regularization={"L1": "1", "L2": "2"}.get(given.get("REGULARIZATION", ""), "0"),
+    )
+
+
+def _parameters(optimizer: str, given: dict[str, str]) -> dict[str, float]:
+    """The optimiser's own numbers, those that are said."""
+    names = {name: f"{optimizer}_{name}".upper() for name in PARAMETERS.get(optimizer, {})}
+    return {name: _leading(given[word]) for name, word in names.items() if word in given}
 
 
 def describe_phase(phase: Phase) -> str:
@@ -229,6 +230,10 @@ class Training:
             count = len(layer.weights)
             layer.weights, layer.biases = made[:count], made[count:]
 
+    def _over(self, epoch: int, since: int) -> bool:
+        """Is the phase over: too long without getting better, or at its last epoch?"""
+        return since > self.phase.convergence_steps or epoch >= self.phase.max_epochs
+
     def run(self, seed: int, lowest: float, report: Any) -> None:
         """Epochs until it no longer improves, the network left as the best of them.
 
@@ -248,10 +253,9 @@ class Training:
             improved = valid < lowest
             since = 0 if improved else since + interval
             if improved:
-                best, lowest = [layer.copied() for layer in self.net.layers], valid
-            elif lowest <= 0:
-                lowest = valid
+                best = [layer.copied() for layer in self.net.layers]
+            lowest = min(lowest, valid) if lowest > 0 else valid
             report(epoch, (error + self._penalty(), valid), improved, since, tried)
-            done = since > self.phase.convergence_steps or epoch >= self.phase.max_epochs
+            done = self._over(epoch, since)
         for layer, values in zip(self.net.layers, best, strict=True):
             layer.put(values)

@@ -145,6 +145,18 @@ def _map(
     out.put("};@space@\n\n", **words)
 
 
+def _binnings(out: Stream, signal: list[Any]) -> None:
+    """Each variable's bins, and whether its density is read as a histogram's steps."""
+    for index, pdf in enumerate(signal):
+        axis = pdf.fine.axes[0]
+        out.put(f"   fNbin[{index}] = {len(pdf.contents)};\n")
+        out.put(f"   fHistMin[{index}] = {out.number(axis.low)};\n")
+        out.put(f"   fHistMax[{index}] = {out.number(axis.high)};\n")
+    for index, pdf in enumerate(signal):
+        said = "true;  " if pdf.spec.interpolation == "Spline0" else "false; "
+        out.put(f"   fHasDiscretPDF[{index}] = {said}\n")
+
+
 def specific(out: Stream, method: Any) -> None:
     """``MethodLikelihood::MakeClassSpecific``."""
     signal = [pair[0] for pair in method.pdfs]
@@ -163,14 +175,7 @@ def specific(out: Stream, method: Any) -> None:
             "   Transform(inputValuesSig,0);\n   Transform(inputValuesBgd,1);\n"
         )
     out.put(MEMBERS, **words)
-    for index, pdf in enumerate(signal):
-        axis = pdf.fine.axes[0]
-        out.put(f"   fNbin[{index}] = {len(pdf.contents)};\n")
-        out.put(f"   fHistMin[{index}] = {out.number(axis.low)};\n")
-        out.put(f"   fHistMax[{index}] = {out.number(axis.high)};\n")
-    for index, pdf in enumerate(signal):
-        said = "true;  " if pdf.spec.interpolation == "Spline0" else "false; "
-        out.put(f"   fHasDiscretPDF[{index}] = {said}\n")
+    _binnings(out, signal)
     out.put(RESPONSE, **words)
     before = out.precision
     _map(out, words, "signal", "fRefS", signal, before)
