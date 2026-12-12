@@ -128,6 +128,7 @@ class MethodFisher(Method):
 
     type_name = "Fisher"
     defaults: ClassVar[dict[str, Any]] = {"Method": "Fisher"}
+    loose: ClassVar[dict[str, str]] = {"Fisher": "Method", "Mahalanobis": "Method"}
 
     def train(self, events: Events) -> None:
         signal = events.classes == self.dsi.GetSignalClassIndex()

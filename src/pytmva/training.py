@@ -221,12 +221,7 @@ class Training:
         if method.opt("H"):
             print_help(method.log, method.type_name, method.name)
         train = dataset.train
-        transformed = method.handler.prepare(train) if method.handler.transforms else train
-        start = time.perf_counter()
-        method.n_train = len(train)
-        method.raw_train = train
-        method.train(transformed)
-        method.train_time = time.perf_counter() - start
+        method.train_on(train)
         self.log.info(
             f"Elapsed time for training with {len(train)} events: "
             f"{method.train_time:.3g} sec         "
@@ -239,8 +234,9 @@ class Training:
                 method, train, item.train_values, "train"
             )
         if self.persistence:
-            method.write_weight_file()
+            method.persist()
         method.monitoring(self.output, where)
+        item.extra["trained"] = method.training_results()
 
     def _create_mva_pdfs(self, item: Booked, train: Events, where: str) -> None:
         """``CreateMVAPdfs``: the output's densities for signal and background, from training."""

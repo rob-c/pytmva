@@ -43,6 +43,10 @@ class Node:
         self.children.append(made)
         return made
 
+    def comment(self, text: str) -> None:
+        """A comment, among the children where it is made."""
+        self.children.append(_Comment(text))
+
     def lines(self, depth: int = 0) -> list[str]:
         """The element as ``TXMLEngine`` lays it out."""
         pad = "  " * depth
@@ -65,6 +69,13 @@ class Node:
         with open(path, "w", encoding="utf-8") as out:
             out.write('<?xml version="1.0"?>\n')
             out.write("\n".join(self.lines()) + "\n")
+
+
+class _Comment(Node):
+    """A comment, where an element would be."""
+
+    def lines(self, depth: int = 0) -> list[str]:
+        return ["  " * depth + f"<!--{self.tag}-->"]
 
 
 def load(path: str) -> ET.Element:

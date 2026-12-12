@@ -18,6 +18,7 @@ from typing import Any, ClassVar
 import numpy as np
 
 from .dataset import DataSetInfo, Events
+from .declared import ARRAYS, OWN, declared, typed
 from .handler import TransformationHandler
 from .log import Logger, color
 from .options import Options
@@ -25,7 +26,14 @@ from .pdf import PDF, PDFSettings, settings
 from .variables import VariableInfo
 from .xmlfile import Node, number
 
-__all__ = ["CLASSIFICATION", "MULTICLASS", "Method", "REGRESSION"]
+__all__ = [
+    "CLASSIFICATION",
+    "MULTICLASS",
+    "Method",
+    "REGRESSION",
+    "general_information",
+    "option_text",
+]
 
 #: ``Types::EAnalysisType``.
 CLASSIFICATION, REGRESSION, MULTICLASS = 0, 1, 2
@@ -57,13 +65,28 @@ def _typed(default: Any, options: Options, name: str) -> Any:
     return options.text_of(name, default)
 
 
-def _option_text(value: Any) -> str:
+def option_text(value: Any) -> str:
     """An option's value as TMVA's weight file writes it: ``True``, ``850``, ``5.000000e-01``."""
     if isinstance(value, bool):
         return "True" if value else "False"
     if isinstance(value, float):
         return format(value, "e")
     return str(value)
+
+
+def general_information(method: Method) -> list[tuple[str, str]]:
+    """``<GeneralInfo>``: which release trained the method, who, when, where and on how many."""
+    return [
+        ("TMVA Release", "4.2.1 [262657]"),
+        ("ROOT Release", "6.40/04 [403460]"),
+        ("Creator", os.environ.get("USER", "xrdroot")),
+        ("Date", time.strftime("%a %b %e %H:%M:%S %Y")),
+        ("Host", "xrdroot"),
+        ("Dir", os.getcwd()),
+        ("Training events", str(method.n_train)),
+        ("TrainingTime", number(method.train_time, 8)),
+        ("AnalysisType", ANALYSIS_NAMES[method.analysis]),
+    ]
 
 
 class Method:
@@ -73,6 +96,8 @@ class Method:
     type_name: ClassVar[str] = ""
     #: The method's own options and their defaults, in the order TMVA declares them.
     defaults: ClassVar[dict[str, Any]] = {}
+    #: The values that set an option by themselves, and the option each is a value of.
+    loose: ClassVar[dict[str, str]] = {}
     #: The analyses it can do.
     analyses: ClassVar[frozenset[int]] = frozenset({CLASSIFICATION})
     #: The help TMVA prints for option ``H``, if any.
@@ -89,6 +114,7 @@ class Method:
     ) -> None:
         self.job, self.name, self.dsi = str(job), str(title), dsi
         self.options = Options(options)
+        self.options.take_loose(self.loose)
         self.analysis = analysis
         self.log = Logger(self.name)
         self.handler = TransformationHandler(dsi, self.name)
@@ -102,6 +128,8 @@ class Method:
         #: The Factory's output, for a method that writes as it trains.
         self.output: Any = None
         self.mva_pdfs: tuple[PDF, PDF] | None = None
+        #: Is it a method of another one, which TMVA has write less of itself?
+        self.nested = False
         self.train_time = 0.0
         self.n_train = 0
         #: The loader the method was booked with, which the Factory sets.
@@ -115,7 +143,32 @@ class Method:
 
     @classmethod
     def all_defaults(cls) -> dict[str, Any]:
-        return {**BASE_DEFAULTS, **cls.defaults}
+        table = {
+            name: typed(text)
+            for name, text, _ in declared(cls.type_name)
+            if text is not None and name not in ARRAYS
+        }
+        return {**table, **BASE_DEFAULTS, **cls.defaults}
+
+    def written_options(self) -> list[tuple[str, bool, list[Any], str]]:
+        """Every option as TMVA lists them: name, given or not, its values, what it is for.
+
+        An array option has a value for each variable, and TMVA never notes that it was
+        given; the others have one. The options of a method's fitter are the fitter's own and
+        are not listed, but those of a method TMVA does not have are, after those it has.
+        """
+        listed = []
+        for name, text, description in declared(self.type_name):
+            values = [self.option_values.get(name)]
+            if name in ARRAYS:
+                values = self.options.array(name, self.dsi.GetNVariables(), typed(text or ""))
+            given = name not in ARRAYS and self.options.given(name)
+            listed.append((name, given, values, description))
+        named = set(self.option_values) if self.type_name in OWN else {item[0] for item in listed}
+        for name, value in self.option_values.items():
+            if name not in named:
+                listed.append((name, self.options.given(name), [value], ""))
+        return listed
 
     def opt(self, name: str) -> Any:
         """The value of option ``name``: what the string said, or its default."""
@@ -167,8 +220,23 @@ class Method:
         if self.needs_data and self.loader is not None:
             self.loader.dataset()
 
+    def train_on(self, events: Events) -> None:
+        """Train on ``events``, put through the method's own transformations, and time it."""
+        self.n_train, self.raw_train = len(events), events
+        transformed = self.handler.prepare(events) if self.handler.transforms else events
+        start = time.perf_counter()
+        self.train(transformed)
+        self.train_time = time.perf_counter() - start
+
     def monitoring(self, output: Any, directory: str) -> None:
         """``WriteMonitoringHistosToFile``: anything the method writes of its training."""
+
+    def training_results(self) -> list[Any]:
+        """The histograms training leaves among the training sample's results, if any.
+
+        They are written with those results - by a method that is evaluated, and no other.
+        """
+        return []
 
     def has_mva_pdfs(self) -> bool:
         return bool(self.opt("CreateMVAPdfs"))
@@ -238,30 +306,20 @@ class Method:
 
     def _general(self, root: Node) -> None:
         info = root.add("GeneralInfo")
-        entries = [
-            ("TMVA Release", "4.2.1 [262657]"),
-            ("ROOT Release", "6.40/04 [403460]"),
-            ("Creator", os.environ.get("USER", "xrdroot")),
-            ("Date", time.strftime("%a %b %d %H:%M:%S %Y")),
-            ("Host", "xrdroot"),
-            ("Dir", os.getcwd()),
-            ("Training events", str(self.n_train)),
-            ("TrainingTime", number(self.train_time, 8)),
-            ("AnalysisType", ANALYSIS_NAMES[self.analysis]),
-        ]
-        for name, value in entries:
+        for name, value in general_information(self):
             info.add("Info", name=name, value=value)
 
     def _options(self, root: Node) -> None:
         node = root.add("Options")
-        for name, value in self.option_values.items():
-            option = node.add(
-                "Option", name=name, modified="Yes" if self.options.given(name) else "No"
-            )
-            option.text = _option_text(value)
+        for name, given, values, _ in self.written_options():
+            size = {"size": len(values)} if name in ARRAYS else {}
+            option = node.add("Option", name=name, **size, modified="Yes" if given else "No")
+            option.text = " ".join(map(option_text, values)) or None
 
     def _variables(self, root: Node, tag: str, infos: list[VariableInfo], index: str) -> None:
         count = {"Variables": "NVar", "Spectators": "NSpec", "Targets": "NTrgt"}[tag]
+        # The cuts of a category are spectators too, but no business of a method's file.
+        infos = [info for info in infos if info.vartype != "C"]
         block = root.add(tag, **{count: len(infos)})
         for position, info in enumerate(infos):
             block.add(
@@ -285,7 +343,8 @@ class Method:
         self._general(root)
         self._options(root)
         self._variables(root, "Variables", self.dsi.variables, "VarIndex")
-        self._variables(root, "Spectators", self.dsi.spectators, "SpecIndex")
+        if not self.nested:
+            self._variables(root, "Spectators", self.dsi.spectators, "SpecIndex")
         classes = root.add("Classes", NClass=self.dsi.GetNClasses())
         for info in self.dsi.classes:
             classes.add("Class", Name=info.name, Index=info.number)
@@ -298,6 +357,12 @@ class Method:
         self.add_weights(root)
         return root
 
+    def persist(self) -> None:
+        """The weight file, and the class a classifier is written as to be used without TMVA."""
+        self.write_weight_file()
+        if self.analysis != REGRESSION:
+            self.write_class()
+
     def write_weight_file(self) -> None:
         """``WriteStateToFile``: the weight file written, and said so as TMVA says it."""
         directory = os.path.dirname(self.weight_file)
@@ -307,3 +372,18 @@ class Method:
             f"Creating xml weight file: {color('lightblue')}{self.weight_file}{color('reset')}"
         )
         self.to_xml().write(self.weight_file)
+
+    @property
+    def class_file(self) -> str:
+        """``<dataset>/weights/<job>_<name>.class.C``: the standalone class's file."""
+        return self.weight_file.removesuffix(".weights.xml") + ".class.C"
+
+    def write_class(self) -> None:
+        """``MakeClass``: the standalone C++ class written, and said so as TMVA says it."""
+        from .standalone import standalone_class
+
+        self.log.info(
+            f"Creating standalone class: {color('lightblue')}{self.class_file}{color('reset')}"
+        )
+        with open(self.class_file, "w", encoding="utf-8") as out:
+            out.write(standalone_class(self))

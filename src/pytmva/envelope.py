@@ -68,6 +68,7 @@ class Classification:
     def __init__(self, loader: Any, options: Any = "", *_: Any) -> None:
         self.loader, self.options = loader, Options(options)
         self.jobs = self.options.integer("Jobs", 1)
+        self.persistence = self.options.flag("ModelPersistence", True)
         CONFIG.use_color = self.options.flag("Color", False)
         CONFIG.silent = self.options.flag("Silent", False)
         self.log = Logger("")
@@ -85,8 +86,9 @@ class Classification:
 
         self.log.header(f"Loading booked method: {kind} {title}")
         self.log.info("")
+        where = f"{self.loader.GetName()}/weights" if self.persistence else ""
         made = method_class(kind)(
-            self.loader.GetName(), title, self.loader.info, options, "", CLASSIFICATION
+            "Classification", title, self.loader.info, options, where, CLASSIFICATION
         )
         made.loader = self.loader
         made.setup()
@@ -100,8 +102,9 @@ class Classification:
         try:
             dataset = self.loader.dataset()
             train = dataset.train
-            method.raw_train = train
-            method.train(method.handler.prepare(train) if method.handler.transforms else train)
+            method.train_on(train)
+            if self.persistence:
+                method.persist()
             test = dataset.test
             if isinstance(method, MethodCuts):
                 method.test_signal_eff = -1.0

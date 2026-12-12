@@ -102,10 +102,8 @@ class MethodCrossValidation(Method):
     def evaluate(self, values: Any) -> Any:
         raise self.log.fatal("CrossValidation answers events, which carry their spectators")
 
-    def write_weight_file(self) -> None:
-        super().write_weight_file()
-        if self.analysis != CLASSIFICATION:
-            return
+    def write_class(self) -> None:
+        super().write_class()
         for text in ("MakeClassSpecificHeader", "MakeClassSpecific"):
             self.log.warning(f"{text} not implemented for CrossValidation")
 

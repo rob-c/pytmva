@@ -11,6 +11,7 @@ event which region's method answers it; an event in none is answered 0.
 
 from __future__ import annotations
 
+from copy import copy
 from typing import Any
 
 import numpy as np
@@ -45,9 +46,10 @@ class CategoryLoader:
 def category_info(primary: DataSetInfo, cut: str, variables: str, title: str) -> DataSetInfo:
     """``CreateCategoryDSI``: the region's variables, the main spectators, and the cut added."""
     made = DataSetInfo(f"{title}_dsi")
-    made.targets = list(primary.targets)
-    made.spectators = list(primary.spectators)
-    made.variables = _region_variables(primary, variables, made)
+    # Copies, for the region finds the ranges of its own events.
+    made.targets = [copy(info) for info in primary.targets]
+    made.spectators = [copy(info) for info in primary.spectators]
+    made.variables = [copy(info) for info in _region_variables(primary, variables, made)]
     for info in primary.classes:
         added = made.AddClass(info.name)
         added.weight, added.cut = info.weight, info.cut
@@ -99,6 +101,7 @@ class MethodCategory(Method):
         made = method_class(name)(
             self.job, title, info, str(options), self.weight_dir, self.analysis
         )
+        made.nested = True
         made.loader = CategoryLoader(self.loader, info) if self.loader is not None else None
         made.setup()
         self._region(str(cut), str(variables), made)
@@ -134,13 +137,16 @@ class MethodCategory(Method):
             method = sub["method"]
             train = method.loader.dataset().train
             self.log.info(f"Train method: {method.name} for {what}")
-            method.raw_train = train
-            method.train(method.handler.prepare(train) if method.handler.transforms else train)
+            method.train_on(train)
             evaluate_sample(method, train, "training", method.dsi.name)
             if self.output is not None:
                 from ..training import method_directory
 
-                where = f"{method_directory(self)}/Method_{method.type_name}/{method.name}"
+                within = f"{method_directory(self)}/Method_{method.type_name}"
+                where = f"{within}/{method.name}"
+                if not self.output.silent:
+                    self.output.directory(within, f"Directory for all {method.type_name} methods")
+                    self.output.directory(where)
                 method.monitoring(self.output, where)
             self.log.info("Training finished")
         if self.analysis != REGRESSION:
@@ -194,6 +200,9 @@ class MethodCategory(Method):
         raise self.log.fatal("Category answers events, which carry the spectators of its regions")
 
     # -- the weight file ------------------------------------------------------------------
+
+    def write_class(self) -> None:
+        """``MakeClass``, which TMVA leaves empty: no class is made of a category."""
 
     def add_weights(self, node: Node) -> None:
         """``AddWeightsXMLTo``: every region's cut and variables, and its method's whole state."""

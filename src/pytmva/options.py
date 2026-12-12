@@ -88,6 +88,16 @@ class Options:
         else:
             self._arrays.setdefault(name, {})[index] = str(value)
 
+    def take_loose(self, words: dict[str, str]) -> None:
+        """The options set by one of their values alone: ``Fisher`` for ``Method=Fisher``.
+
+        ``words`` is each such value and the option it is of. TMVA takes the first option
+        with a predefined value that is the word, where no option has the word for a name.
+        """
+        for word, name in words.items():
+            if self._values.get(word.lower()) is True:
+                self._values[name.lower()] = word
+
     def given(self, name: str) -> bool:
         """Did the string say anything about ``name``?"""
         key = name.lower()
