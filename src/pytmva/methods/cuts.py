@@ -150,9 +150,10 @@ class MethodCuts(Method):
         effs_, effb_ = float(effs[0]), float(effb[0])
         table = self.table
         index = int(table.bins(np.array([effs_]))[0]) - 1
-        known = table.effb[min(index, table.nbins - 1)]
-        left = table.effb[index - 1] if index > 0 else known
-        right = table.effb[index + 1] if index < table.nbins - 1 else known
+        kept = table.kept
+        known = kept[min(index, table.nbins - 1)]
+        left = kept[index - 1] if index > 0 else known
+        right = kept[index + 1] if index < table.nbins - 1 else known
         average = known if known < effb_ else 0.5 * (left + right)
         eta = (-abs(known - average) + (1.0 - (known - effb_))) / (1.0 + effs_)
         table.offer(effs, effb, lower, upper)
@@ -183,7 +184,7 @@ class MethodCuts(Method):
     def GetCuts(self, effs: float, cut_min: Any = None, cut_max: Any = None) -> float:
         """``GetCuts``: a signal efficiency's cuts, put in the vectors given; its bin's low edge."""
         index = int(self.table.bins(np.array([float(effs)]))[0])
-        true_effs = (index - 1) / self.table.nbins
+        true_effs = (index - 1) * (1.0 / self.table.nbins)
         row = min(max(index - 1, 0), self.table.nbins - 1)
         for target, values in ((cut_min, self.table.lower[row]), (cut_max, self.table.upper[row])):
             if target is not None:
@@ -251,7 +252,7 @@ class MethodCuts(Method):
         made = hists.book(
             f"{self.testvar}_effBvsSLocal", f"{self.name} efficiency of B vs S", 100, 0.0, 1.0
         )
-        hists.set_bins(made, np.concatenate(([0.0], self.table.effb, [0.0])), entries=100)
+        hists.set_bins(made, np.concatenate(([0.0], self.table.kept, [0.0])), entries=100)
         output.write(directory, made)
 
     def add_weights(self, node: Node) -> None:
@@ -264,12 +265,13 @@ class MethodCuts(Method):
             "cutMin[ivar=0] cutMax[ivar=0] ... cutMin[ivar=n-1] cutMax[ivar=n-1]"
         )
         for index in range(self.table.nbins):
-            true_effs = index / self.table.nbins
+            # The low edge of the bin, which no compiler has anything to add to: it starts at 0.
+            true_effs = index * (1.0 / self.table.nbins)
             item = weights.add(
                 "Bin",
                 ibin=index + 1,
                 effS=number(true_effs if true_effs > 1e-10 else 0.0),
-                effB=number(self.table.effb[index]),
+                effB=number(self.table.kept[index]),
             )
             cuts = item.add("Cuts")
             for var in range(nvar):

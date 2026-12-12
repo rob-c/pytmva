@@ -66,7 +66,7 @@ class CutTable:
 
     def __post_init__(self) -> None:
         """Every bin empty - a background efficiency of -0.1 - and its cuts at 0."""
-        self.effb = np.full(self.nbins, float(np.float32(-0.1)))
+        self.effb = np.full(self.nbins, -0.1)
         self.lower = np.zeros((self.nbins, self.nvar))
         self.upper = np.zeros((self.nbins, self.nvar))
 
@@ -75,6 +75,11 @@ class CutTable:
         return np.where(
             effs < 1.0, (np.floor(np.asarray(effs) * self.nbins)).astype(int) + 1, self.nbins + 1
         )
+
+    @property
+    def kept(self) -> Any:
+        """The background efficiencies as the histogram of floats TMVA keeps them in has them."""
+        return self.effb.astype(np.float32).astype(np.float64)
 
     def offer(self, effs: Any, effb: Any, lower: Any, upper: Any) -> None:
         """Each box, in order, kept where its background efficiency beats its bin's."""

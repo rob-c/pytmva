@@ -354,7 +354,8 @@ def declare(out: Stream, method: Any) -> None:
     out.put("   // input variable transformation\n")
     numbered = _numbered(method)
     for transform, words in numbered:
-        KINDS[transform.letter][0](out, transform, words)
+        if transform.letter in KINDS:  # what TMVA has no text for, an identity say, has no body
+            KINDS[transform.letter][0](out, transform, words)
     for number in range(1, len(numbered) + 1):
         out.put(f"   void InitTransform_{number}();\n")
         out.put(f"   void Transform_{number}( std::vector<double> & iv, int sigOrBgd ) const;\n")
@@ -366,7 +367,8 @@ def define(out: Stream, method: Any) -> None:
     """The functions below the class that set and apply its transformations, one after another."""
     numbered = _numbered(method)
     for transform, words in numbered:
-        KINDS[transform.letter][1](out, transform, words)
+        if transform.letter in KINDS:  # what TMVA has no text for, an identity say, has no body
+            KINDS[transform.letter][1](out, transform, words)
     init = "".join(f"   InitTransform_{words['n']}();\n" for _, words in numbered)
     apply = "".join(f"   Transform_{words['n']}( iv, sigOrBgd );\n" for _, words in numbered)
     out.put(RULE + ALL, cls=f"Read{method.name}", init=init, apply=apply, rule=RULE)

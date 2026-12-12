@@ -217,7 +217,7 @@ OWN: dict[str, tuple[Declared, ...]] = {
         ("EffMethod", None, "Selection Method"),
         ("CutRangeMin", "-1.000000e+00", "Minimum of allowed cut range (set per variable)"),
         ("CutRangeMax", "-1.000000e+00", "Maximum of allowed cut range (set per variable)"),
-        ("VarProp", "FSmart", "Categorisation of cuts"),
+        ("VarProp", "NotEnforced", "Categorisation of cuts"),
     ),
     "DL": (
         ("InputLayout", "0|0|0", "The Layout of the input"),

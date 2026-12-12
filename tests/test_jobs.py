@@ -308,3 +308,17 @@ def test_a_huber_loss_of_mostly_exact_answers_bounds_by_the_least_miss():
     loss = RegressionLoss("huber", 0.5)
     residuals = np.array([0.0] * 8 + [0.5, -3.0])
     assert list(loss.targets(residuals, np.ones(10))[-2:]) == [0.5, -0.5]
+
+
+def test_the_bins_of_a_table_of_cuts_are_written_as_the_floats_and_edges_tmva_keeps():
+    trained(Types.kCuts, "FitMethod=MC:SampleSize=50")
+    text = written("weights.xml")
+    assert 'ibin="36" effS="3.5000000000000003e-01"' in text
+    assert 'effB="-1.0000000149011612e-01"' in text
+    assert "NotEnforced NotEnforced NotEnforced" in text
+
+
+def test_a_transformation_tmva_has_no_text_for_is_declared_and_given_no_body():
+    trained(Types.kFisher, "Fisher:VarTransform=I")
+    text = written("class.C")
+    assert "void InitTransform_1();" in text and "::InitTransform_1()" not in text
