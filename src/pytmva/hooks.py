@@ -36,6 +36,13 @@ _FORMULA_CASTS: Any = _DEFAULT_CASTS
 _FORMULA_CAST: Any = _default_cast
 
 
+def unsupported(text: str) -> Exception:
+    """The refusal to raise for what is not done here, of the kind the host installed."""
+    from .log import _TMVA_UNSUPPORTED
+
+    return _TMVA_UNSUPPORTED(text)
+
+
 def use_plugin_require(fn: Any) -> None:
     """Install the host plugin resolver (used for optional ROC graph/canvas builders)."""
     global _PLUGIN_REQUIRE
