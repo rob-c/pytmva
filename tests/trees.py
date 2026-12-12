@@ -39,15 +39,15 @@ def gaussian(name: str, shift: float, seed: int, count: int = 200) -> ArrayTree:
     return ArrayTree(name, {**columns, "weight": rng.uniform(0.5, 1.5, count)})
 
 
-def loader(name: str = "ds", spectator: bool = False) -> DataLoader:
+def loader(name: str = "ds", spectator: bool = False, shift: float = 1.0) -> DataLoader:
     """A signal and a background of 200 events each, half of either to train on."""
     made = DataLoader(name)
     for variable in VARIABLES:
         made.AddVariable(variable, "F")
     if spectator:
         made.AddSpectator("twice := 2*x", "Twice", "cm", "F")
-    made.AddSignalTree(gaussian("signal", 1.0, 1))
-    made.AddBackgroundTree(gaussian("background", -1.0, 2))
+    made.AddSignalTree(gaussian("signal", shift, 1))
+    made.AddBackgroundTree(gaussian("background", -shift, 2))
     made.SetBackgroundWeightExpression("weight")
     made.PrepareTrainingAndTestTree("", "SplitMode=Random:NormMode=NumEvents:!V")
     return made
@@ -91,3 +91,28 @@ def multiclass_loader(name: str = "ds") -> DataLoader:
         made.AddTree(gaussian(title, shift, seed + 3), title)
     made.PrepareTrainingAndTestTree("", "SplitMode=Random:NormMode=NumEvents:!V")
     return made
+
+
+class Folder:
+    """A directory of a file in memory, or the file: what is written to it, under its path."""
+
+    def __init__(self, path: str, kept: dict) -> None:
+        self.path, self.kept = path, kept
+
+    def GetName(self) -> str:
+        return self.path
+
+    def GetDirectory(self, name: str) -> None:
+        return None
+
+    def mkdir(self, name: str, title: str) -> Folder:
+        return Folder(f"{self.path}/{name}", self.kept)
+
+    def _writable(self) -> Folder:
+        return self
+
+    def _note_key(self, *_: object) -> None:
+        """Nothing lists the keys here."""
+
+    def write(self, name: str, what: object, title: str = "") -> None:
+        self.kept[f"{self.path}/{name}"] = what

@@ -14,7 +14,7 @@ from pytmva.growing import Plan, Sample, grow
 from pytmva.log import Logger, TMVAError
 from pytmva.methods.crossvalidation import MethodCrossValidation
 from pytmva.workingset import WorkingSet
-from trees import loader, multiclass_loader, regression_loader, trained, written
+from trees import Folder, loader, multiclass_loader, regression_loader, trained, written
 
 
 @pytest.fixture(autouse=True)
@@ -195,31 +195,6 @@ def test_a_likelihood_of_many_bins_has_its_nice_histograms_rebinned():
     assert isinstance(nice[0], hists.Histogram)
 
 
-class Folder:
-    """A directory of a file in memory, or the file: what is written to it, under its path."""
-
-    def __init__(self, path: str, kept: dict) -> None:
-        self.path, self.kept = path, kept
-
-    def GetName(self) -> str:
-        return self.path
-
-    def GetDirectory(self, name: str) -> None:
-        return None
-
-    def mkdir(self, name: str, title: str) -> Folder:
-        return Folder(f"{self.path}/{name}", self.kept)
-
-    def _writable(self) -> Folder:
-        return self
-
-    def _note_key(self, *_: object) -> None:
-        """Nothing lists the keys here."""
-
-    def write(self, name: str, what: object, title: str = "") -> None:
-        self.kept[f"{self.path}/{name}"] = what
-
-
 def writing(kind: int, options: str, data=None, analysis: str = "Classification", regions=()):
     """What a Factory writes of one method from its booking to its evaluation."""
     kept: dict = {}
@@ -322,3 +297,11 @@ def test_a_transformation_tmva_has_no_text_for_is_declared_and_given_no_body():
     trained(Types.kFisher, "Fisher:VarTransform=I")
     text = written("class.C")
     assert "void InitTransform_1();" in text and "::InitTransform_1()" not in text
+
+
+@pytest.mark.filterwarnings("ignore:invalid value:RuntimeWarning")
+def test_trees_that_are_never_wrong_weigh_infinitely_much_and_answer_nothing():
+    # ROOT 6.40.04 writes the same three infinities for this sample, and its Reader answers nan.
+    method = trained(Types.kBDT, "NTrees=3:MaxDepth=2", loader(shift=30.0))
+    assert written("weights.xml").count('boostWeight="inf"') == 3
+    assert np.isnan(method.evaluate(np.zeros((1, 3)))).all()

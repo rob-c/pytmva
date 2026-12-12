@@ -204,7 +204,8 @@ def _ada_boost(booster: Booster, signal: Any, output: Any, nodes: int) -> float:
         if nodes != 1:
             return -1.0
         error = 0.5
-    error = abs(error)
+    # A tree that is never wrong weighs infinitely much, which Python's own float refuses.
+    error = np.float64(abs(error))
     with np.errstate(divide="ignore"):
         odds = (1.0 - error) / error if settings.yes_no else (1.0 + error) / (1.0 - error)
         weight = float(np.log(odds)) * settings.beta
@@ -213,8 +214,8 @@ def _ada_boost(booster: Booster, signal: Any, output: Any, nodes: int) -> float:
     else:
         factor = np.exp(-1 * weight * truth * what)
     _reweight(booster, signal, factor)
-    booster.forest.errors.append(error)
-    booster.recorded = (weight, error)
+    booster.forest.errors.append(float(error))
+    booster.recorded = (weight, float(error))
     booster.forest.factors.append(weight)
     return weight
 
