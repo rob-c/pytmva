@@ -133,6 +133,8 @@ class Training:
             handlers.append((definition, handler))
         identity = None
         for definition, handler in handlers:
+            if not handler.transforms:  # ``Transformations=None``: nothing to show or to plot
+                continue
             plots = self._input_plots(loader, handler, definition.startswith("I"))
             if definition.startswith("I"):
                 identity = plots

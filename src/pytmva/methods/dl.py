@@ -10,8 +10,8 @@ have not improved for ``ConvergenceSteps`` epochs. The training is
 PyTorch's when PyTorch is installed and NumPy's otherwise; either way the
 network is TMVA's DL ``<DenseLayer>`` XML. A ``RESHAPE`` layer - which only
 lays the values out as a depth by height by width tensor, having no weights
-of its own - is accepted and adds no layer; convolutional and recurrent
-layers are refused by name.
+of its own - is accepted and adds no layer. A layout with a convolutional,
+pooling, normalising or recurrent layer in it is :mod:`.deep`'s.
 """
 
 from __future__ import annotations
@@ -23,10 +23,12 @@ import time
 from typing import Any, ClassVar
 
 from ..dataset import Events
+from ..log import CONFIG
 from ..method import CLASSIFICATION, MULTICLASS, REGRESSION, Method
 from ..nettrain import Descent, initial_network, loss_and_gradient, train_descent
 from ..networks import ACTIVATIONS, dl_from_xml
 from ..xmlfile import Node
+from .deep import Deep, is_deep
 from .mlp import outputs, targets_of
 
 __all__ = ["MethodDL", "MethodDNN", "parse_layout", "strategy_phases"]
@@ -177,7 +179,7 @@ OPTIMIZER_PARAMETERS = {
 
 
 class MethodDL(Method):
-    """``TMVA::MethodDL``: dense layers."""
+    """``TMVA::MethodDL``: a network of layers, trained in batches."""
 
     type_name = "DL"
     analyses = frozenset({CLASSIFICATION, REGRESSION, MULTICLASS})
@@ -197,6 +199,15 @@ class MethodDL(Method):
     }
 
     def process_options(self) -> None:
+        #: The network of a layout with more than dense layers in it, or none.
+        self.deep: Deep | None = None
+        self.history: dict[str, list[tuple[int, float]]] = {"trainingError": [], "valError": []}
+        if is_deep(str(self.opt("Layout"))):
+            try:
+                self.deep = Deep(self)
+            except ValueError as why:
+                raise self.log.fatal(str(why)) from why
+            return
         nout = {REGRESSION: self.dsi.GetNTargets(), MULTICLASS: self.dsi.GetNClasses()}
         try:
             self.sizes, self.activations = parse_layout(
@@ -239,14 +250,21 @@ class MethodDL(Method):
         target, kind = targets_of(self, events)
         nvalid = self._validation_count(len(events))
         ntrain = len(events) - nvalid
-        self.log.info("Start of deep neural network training on CPU using MT,  nthreads = 1")
+        self.log.info(
+            "Start of deep neural network training on CPU using MT,  nthreads = "
+            f"{CONFIG.GetNCpu()}"
+        )
         self.log.info("")
-        self.handler.print_stats(events)
+        if self.handler.transforms:
+            self.handler.print_stats(events)
+        self.history = {"trainingError": [], "valError": []}
+        if self.deep is not None:
+            self.deep.train(events, nvalid)
+            return
         phases = strategy_phases(str(self.opt("TrainingStrategy")))
         self._describe(ntrain, nvalid, phases[0].batch_size if phases else 30)
         train = (events.values[:ntrain], target[:ntrain], events.weights[:ntrain])
         valid = (events.values[ntrain:], target[ntrain:], events.weights[ntrain:])
-        self.history: dict[str, list[tuple[int, float]]] = {"trainingError": [], "valError": []}
         # TMVA's squared error is the mean, not half of it, as the descent's loss is.
         self._scale = 2.0 if kind not in ("ce", "softmax") else 1.0
         self.log.info("Compute initial loss  on the validation data ")
@@ -314,14 +332,20 @@ class MethodDL(Method):
         )
 
     def evaluate(self, values: Any) -> Any:
-        return outputs(self, self.network, values)
+        return outputs(self, self.deep.network if self.deep else self.network, values)
 
     def add_weights(self, node: Node) -> None:
+        if self.deep is not None:
+            self.deep.write(node)
+            return
         loss = {CLASSIFICATION: "C", REGRESSION: "R", MULTICLASS: "M"}[self.analysis]
         output = {CLASSIFICATION: "S", MULTICLASS: "T"}.get(self.analysis, "I")
         self.network.dl_xml(node, loss, output)
 
     def read_weights(self, node: Any) -> None:
+        if self.deep is not None:
+            self.deep.read(node)
+            return
         self.network = dl_from_xml(node)
         if self.analysis == MULTICLASS:
             self.network.output = "softmax"

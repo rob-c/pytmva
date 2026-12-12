@@ -47,6 +47,10 @@ class Node:
         """A comment, among the children where it is made."""
         self.children.append(_Comment(text))
 
+    def line(self, text: str) -> None:
+        """A line of text of its own among the children, as ``AddRawLine`` puts one."""
+        self.children.append(_Line(text))
+
     def lines(self, depth: int = 0) -> list[str]:
         """The element as ``TXMLEngine`` lays it out."""
         pad = "  " * depth
@@ -76,6 +80,13 @@ class _Comment(Node):
 
     def lines(self, depth: int = 0) -> list[str]:
         return ["  " * depth + f"<!--{self.tag}-->"]
+
+
+class _Line(Node):
+    """A line of text, where an element would be."""
+
+    def lines(self, depth: int = 0) -> list[str]:
+        return ["  " * depth + self.tag]
 
 
 def load(path: str) -> ET.Element:

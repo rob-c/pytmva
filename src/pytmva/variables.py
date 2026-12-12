@@ -49,6 +49,10 @@ def internal_name(label: str, replacement: str = "_") -> str:
     return label
 
 
+#: ``FLT_MAX``, the bound of a range that nothing is in yet.
+FLOAT_MAX = 3.4028234663852886e38
+
+
 class VariableInfo:
     """``TMVA::VariableInfo``: a declared expression, its label, title, unit and range.
 
@@ -80,6 +84,8 @@ class VariableInfo:
         if index is not None:
             self.internal += f"[{index}]"
         self.minimum, self.maximum = float(minimum), float(maximum)
+        #: How many elements the array has, on the first of them.
+        self.size = 0
 
     def GetExpression(self) -> str:
         return self.expression

@@ -26,6 +26,8 @@ __all__ = ["Evaluating"]
 HLINE = "-" * 115
 #: The background efficiencies the signal efficiency is quoted at.
 EFFICIENCIES = (0.01, 0.10, 0.30)
+#: ``fMaxNumOfAllowedVariables``: with as many variables as this none of them is plotted.
+MAX_PLOTTED = 200
 
 
 #: The testing histograms written of a classifier, in the order TMVA writes them.
@@ -138,7 +140,13 @@ class Evaluating(EvaluatingModes):
 
     def _write_plots(self, where: str, item: Booked, test: Any) -> None:
         """The test sample's variables, as the method transforms them, plotted and written."""
-        handler = item.method.handler
+        handler, count = item.method.handler, item.method.dsi.GetNVariables()
+        if count >= MAX_PLOTTED:
+            item.method.log.info(
+                f"Dataset[{item.method.dsi.name}] :  variable plots are not produces ! The number "
+                f"of variables is {count} , it is larger than {MAX_PLOTTED}"
+            )
+            return
         transformed = handler.apply(test)
         handler.print_stats(transformed)
         note = handler.name if handler.transforms else ""

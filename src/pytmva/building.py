@@ -64,6 +64,8 @@ def _set_ranges(dsi: DataSetInfo, train: Events) -> None:
         (dsi.spectators, train.spectators),
     ):
         for index, info in enumerate(infos):
+            if info.index is not None:
+                continue
             column = values[:, index]
             info.minimum, info.maximum = float(column.min()), float(column.max())
             if infos is dsi.variables and abs(info.maximum - info.minimum) <= 1.17549435e-38:

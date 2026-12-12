@@ -164,8 +164,8 @@ class DataSetInfo:
         return self.variables[index]
 
     def GetListOfVariables(self) -> list[str]:
-        """The variables' labels, as the ``std::vector<TString>`` ROOT hands back."""
-        return Labels(variable.label for variable in self.variables)
+        """The variables' internal names, as the ``std::vector<TString>`` ROOT hands back."""
+        return Labels(variable.internal for variable in self.variables)
 
     def GetSignalClassIndex(self) -> int:
         signal = self.GetClassInfo("Signal")

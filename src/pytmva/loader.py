@@ -18,7 +18,7 @@ from .building import create_dataset
 from .dataset import MAX_TREE_TYPE, TESTING, TRAINING, DataSet, DataSetInfo
 from .log import Logger
 from .reading import TreeInput
-from .variables import VariableInfo
+from .variables import FLOAT_MAX, VariableInfo
 
 __all__ = ["DataLoader", "EventTree"]
 
@@ -125,8 +125,11 @@ class DataLoader:
     def AddVariablesArray(self, expression: Any, size: int, vartype: Any = "F", *_: Any) -> None:
         """``AddVariablesArray("vars", 256)``: one variable per element of an array expression."""
         for index in range(int(size)):
-            made = VariableInfo(expression, f"[{index}]", "", _char(vartype), index=index)
-            made.title = f"{made.label}[{index}]"
+            # No range is ever worked out for an element of an array: it stays the empty one.
+            made = VariableInfo(
+                expression, f"[{index}]", "", _char(vartype), FLOAT_MAX, -FLOAT_MAX, index
+            )
+            made.size = 0 if index else int(size)
             self.info.variables.append(made)
         self._changed()
 

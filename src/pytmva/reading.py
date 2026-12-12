@@ -134,6 +134,16 @@ def _finite(events: Events, dsi: DataSetInfo) -> Events:
     return events.take(~bad)
 
 
+def _say_arrays(dsi: DataSetInfo, log: Logger) -> None:
+    """The array expressions whose elements are variables, and how many each has."""
+    for info in dsi.variables:
+        if info.size:
+            log.info(
+                f"Using variable {info.internal} from array expression {info.expression} "
+                f"of size {info.size}"
+            )
+
+
 def read_class(dsi: DataSetInfo, inputs: list[TreeInput], number: int, log: Logger) -> ClassCounts:
     """Every tree of class ``number`` read, as ``BuildEventVector``'s loop over them reads it."""
     counts = ClassCounts()
@@ -143,5 +153,6 @@ def read_class(dsi: DataSetInfo, inputs: list[TreeInput], number: int, log: Logg
             continue
         log.info(f"Building event vectors for type {item.tree_type} {name}")
         log.info(f"Dataset[{dsi.name}] :  create input formulas for tree {item.tree.GetName()}")
+        _say_arrays(dsi, log)
         _read_tree(dsi, item, number, counts)
     return counts

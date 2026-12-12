@@ -16,6 +16,7 @@ A fatal message is printed, then ``***> abort program execution``, and then
 from __future__ import annotations
 
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -106,6 +107,8 @@ class Config:
     silent: bool = False
     draw_progress_bar: bool = False
     workers: int = 1
+    #: How many threads there are: ROOT's are those of its implicit multi-threading.
+    threads: Callable[[], int] = lambda: 1
 
     @staticmethod
     def Instance() -> Config:
@@ -128,9 +131,8 @@ class Config:
         return self.workers
 
     def GetNCpu(self) -> int:
-        import os
-
-        return os.cpu_count() or 1
+        """How many threads TMVA may share its work between, as whoever drives it says."""
+        return max(1, int(self.threads()))
 
 
 #: The one configuration, as TMVA has one.

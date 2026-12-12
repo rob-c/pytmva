@@ -330,7 +330,7 @@ class Method:
                 Title=info.title,
                 Unit=info.unit,
                 Internal=info.internal,
-                Type=info.vartype,
+                Type=info.vartype + ("[]" if info.index is not None else ""),
                 Min=number(info.minimum, 8),
                 Max=number(info.maximum, 8),
             )
