@@ -1,13 +1,12 @@
-"""Feed-forward networks: their layers, their evaluation, and TMVA's two XML layouts of them.
+"""The perceptron's layers, their evaluation, and TMVA's XML layout of them.
 
-``MLP`` and ``DL`` are both a chain of dense layers - a weight matrix, a
-bias, an activation - ending in the output's own function: a sigmoid for a
+``MLP`` is a chain of dense layers - a weight matrix, a bias, an
+activation - ending in the output's own function: a sigmoid for a
 two-class cross entropy, a softmax over several classes, nothing for a
-regression. However a network is trained (:mod:`.nettrain`, or PyTorch
-through :mod:`.torchnet`), it ends up as a :class:`Network` here, is
-evaluated here in NumPy, and is written as TMVA's MLP ``<Layout>`` or its
-DL ``<DenseLayer>`` XML - both of which are read back, TMVA's own files
-included.
+regression. Trained by :mod:`.nettrain` it is a :class:`Network`, evaluated
+here in NumPy and written as TMVA's MLP ``<Layout>``, which is read back,
+TMVA's own files included. The activations are ``DL``'s too, whose layers
+are :mod:`.deepnet`'s.
 """
 
 from __future__ import annotations
@@ -17,9 +16,9 @@ from typing import Any
 
 import numpy as np
 
-from .xmlfile import Node, children, floats, number
+from .xmlfile import Node, children, floats
 
-__all__ = ["ACTIVATIONS", "Network", "activate", "dl_from_xml", "mlp_from_xml"]
+__all__ = ["ACTIVATIONS", "DL_ACTIVATIONS", "Network", "activate", "mlp_from_xml"]
 
 #: TMVA's DL ``EActivationFunction``, by number, as its weight files write them.
 DL_ACTIVATIONS = ("linear", "relu", "sigmoid", "tanh", "symmrelu", "softsign", "gauss", "fasttanh")
@@ -99,34 +98,6 @@ class Network:
         for _ in range(last):
             output.add("Neuron", NSynapses=0)
 
-    def dl_xml(self, parent: Node, loss: str, output: str) -> None:
-        """``MethodDL::AddWeightsXMLTo``: the dense layers as TMVA's DL writes them."""
-        first = self.layers[0][0].shape[1]
-        weights = parent.add(
-            "Weights",
-            NetDepth=len(self.layers),
-            InputDepth=1,
-            InputHeight=1,
-            InputWidth=first,
-            BatchSize=1,
-            BatchDepth=1,
-            BatchHeight=1,
-            BatchWidth=first,
-            LossFunction=loss,
-            Initialization="F",
-            Regularization=0,
-            OutputFunction=output,
-            WeightDecay=number(0.0),
-        )
-        for (matrix, bias), name in zip(self.layers, self.activations, strict=False):
-            layer = weights.add(
-                "DenseLayer", Width=matrix.shape[0], ActivationFunction=DL_ACTIVATIONS.index(name)
-            )
-            layer.add("Weights", Rows=matrix.shape[0], Columns=matrix.shape[1]).block(
-                np.ravel(matrix), 16
-            )
-            layer.add("Biases", Rows=matrix.shape[0], Columns=1).block(bias, 16)
-
 
 def mlp_from_xml(node: Any, hidden: str, output: str) -> Network:
     """A network from ``MethodANNBase``'s ``<Layout>``: each layer's synapses, bias last."""
@@ -138,19 +109,4 @@ def mlp_from_xml(node: Any, hidden: str, output: str) -> Network:
         made.layers.append((matrix.T.copy(), np.array(neurons[-1])))
         made.activations.append(hidden)
     made.activations[-1] = "linear"
-    return made
-
-
-def dl_from_xml(node: Any) -> Network:
-    """A network from ``MethodDL``'s ``<DenseLayer>`` elements."""
-    functions = {"S": "sigmoid", "T": "softmax"}
-    made = Network(output=functions.get(str(node.get("OutputFunction", "")), "linear"))
-    for layer in children(node, "DenseLayer"):
-        matrix: Any = layer.find("Weights")
-        bias: Any = layer.find("Biases")
-        rows, columns = int(matrix.get("Rows")), int(matrix.get("Columns"))
-        made.layers.append(
-            (np.array(floats(matrix)).reshape(rows, columns), np.array(floats(bias)))
-        )
-        made.activations.append(DL_ACTIVATIONS[int(layer.get("ActivationFunction", 0))])
     return made

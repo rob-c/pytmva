@@ -1,7 +1,5 @@
-"""What ``MethodDL`` does with a layout that has more than dense layers in it.
-
-A network of dense layers alone is :mod:`..nettrain`'s; one with images, sequences or
-normalisation in it is :mod:`..deepnet`'s, built, trained, described and written here.
+"""What ``MethodDL`` does with its ``Layout``: the network of :mod:`..deepnet` it asks for,
+built, trained, described and written.
 """
 
 from __future__ import annotations
@@ -23,10 +21,8 @@ from .mlp import targets_of
 if TYPE_CHECKING:
     from .dl import MethodDL
 
-__all__ = ["Deep", "is_deep"]
+__all__ = ["Deep"]
 
-#: The kinds of layer that only :mod:`..deepnet` has.
-KINDS = ("CONV", "MAXPOOL", "BNORM", "RNN", "LSTM", "GRU")
 #: ``ErrorStrategy``: the loss it is, and the letter a network is described with.
 LOSSES = {
     "CROSSENTROPY": ("ce", "C"),
@@ -35,11 +31,6 @@ LOSSES = {
 }
 #: The letter of the function the output is put through.
 OUTPUTS = {"sigmoid": "S", "softmax": "T", "linear": "I"}
-
-
-def is_deep(layout: str) -> bool:
-    """Whether a ``Layout`` has a layer that is not a dense one or a change of shape."""
-    return any(layer.split("|")[0].strip() in KINDS for layer in layout.split(","))
 
 
 class Deep:

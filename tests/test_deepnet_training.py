@@ -111,7 +111,7 @@ def test_a_network_of_dense_layers_shows_its_variables_once_they_are_transformed
     booked = options("DENSE|4|TANH,LINEAR", "3") + ":VarTransform=N"
     method = factory.BookMethod(loader(), Types.kDL, "M", booked)
     factory.TrainAllMethods()
-    assert "TFHandler_M" in capsys.readouterr().out and method.deep is None
+    assert "TFHandler_M" in capsys.readouterr().out and len(method.deep.network.layers) == 2
 
 
 def test_the_shape_of_the_input_is_read_from_as_many_numbers_as_there_are():
@@ -222,3 +222,22 @@ def test_two_hundred_variables_are_too_many_to_plot(capsys, monkeypatch, size, p
     assert any(name.endswith("/v[0]__Signal") for name in kept) is plotted
     said = f"The number of variables is {size} , it is larger than 200" in capsys.readouterr().out
     assert said is not plotted
+
+
+@pytest.mark.parametrize(("size", "held_back"), [("25%", 50), ("0.3", 60), ("40", 40)])
+def test_the_events_held_back_are_a_percentage_a_fraction_or_a_number(size, held_back):
+    method = trained(
+        Types.kDL,
+        f"RandomSeed=3:ValidationSize={size}:Layout=TANH|3,LINEAR:TrainingStrategy="
+        "BatchSize=10,MaxEpochs=1,TestRepetitions=1",
+    )
+    assert method._validation_count(200) == held_back
+
+
+def test_a_network_booked_for_a_gpu_is_trained_on_the_cpu_and_says_so(capsys):
+    factory = Factory("job", None, "!V:!Silent:!Color:AnalysisType=Classification")
+    booked = "V:Architecture=GPU:" + options("TANH|3,LINEAR", "3")
+    factory.BookMethod(loader(), Types.kDL, "M", booked)
+    said = capsys.readouterr().out
+    assert "CUDA backend not enabled" in said
+    assert "Will now use instead the CPU architecture !" in said
