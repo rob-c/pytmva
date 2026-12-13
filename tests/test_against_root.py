@@ -1,7 +1,10 @@
 """Methods trained here and by ROOT 6.40.04 on the same events, and asked about the same points.
 
 The numbers are what ROOT's own TMVA answered, its ``Reader`` reading the weight file its
-``Factory`` wrote, for the samples of :mod:`trees` filled into trees of doubles.
+``Factory`` wrote, for the samples of :mod:`trees` filled into trees of doubles. That ROOT
+was built for arm64, where a product and a sum written together are rounded once, and a
+support vector machine's training takes other steps where they are rounded twice: so these
+methods are trained rounding as that ROOT did, whatever machine the tests are run on.
 """
 
 from __future__ import annotations
@@ -10,6 +13,7 @@ import array
 
 import numpy as np
 import pytest
+from pymaths import contraction
 
 from pytmva import Reader, Types
 from trees import VARIABLES, multiclass_loader, regression_loader, trained
@@ -167,6 +171,7 @@ SEVERAL = [
 @pytest.fixture(autouse=True)
 def _here(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(contraction, "CONTRACTS", True)
 
 
 def answers(call: str, variables: tuple[str, ...]) -> list:
