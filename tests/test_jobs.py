@@ -324,3 +324,60 @@ def test_trees_that_are_never_wrong_weigh_infinitely_much_and_answer_nothing():
     method = trained(Types.kBDT, "NTrees=3:MaxDepth=2", loader(shift=30.0))
     assert written("weights.xml").count('boostWeight="inf"') == 3
     assert np.isnan(method.evaluate(np.zeros((1, 3)))).all()
+
+
+#: A small network of dense layers, trained for one epoch.
+NETWORK = (
+    "Layout=TANH|4,LINEAR:RandomSeed=7:ValidationSize=40:VarTransform=N:"
+    "TrainingStrategy=BatchSize=20,MaxEpochs=1,TestRepetitions=1"
+)
+
+
+def test_a_deep_network_says_in_what_batches_it_is_evaluated_and_what_its_events_become(capsys):
+    factory = Factory("job", None, "!V:!Silent:!Color:AnalysisType=Classification")
+    factory.BookMethod(loader(), Types.kDL, "M", NETWORK)
+    factory.TrainAllMethods()
+    batches = "Evaluate deep neural network on CPU using batches with size = "
+    # What was trained on at once, after the first of the two headers; the events are known.
+    told = said(capsys)
+    assert f"on training sample (200 events) : {batches}20 : <HEADER> M : [ds]" in told
+    factory.TestAllMethods()
+    # Read back from its file, it is put to a thousand events, or as many as there are.
+    told = said(capsys)
+    assert (
+        f"on testing sample (200 events) : {batches}200 : <HEADER> TFHandler_M : Variable" in told
+    )
+    factory.EvaluateAllMethods()
+    told = said(capsys)
+    assert told.count(batches) == 1 and told.count("TFHandler_M : Variable") == 1
+    assert told.index("Loop over test events") < told.index(batches) < told.index("TFHandler_M")
+
+
+def test_a_deep_network_of_very_many_inputs_is_evaluated_in_smaller_batches(monkeypatch):
+    monkeypatch.setattr("pytmva.methods.deep.MANY_INPUTS", 2)
+    trained(Types.kDL, NETWORK)
+    reader = RReader("ds/weights/job_M.weights.xml")
+    assert reader.method.deep.network.batch == 100
+
+
+def test_the_cumulative_distributions_of_a_gaussian_transformation_are_named_by_their_class():
+    trained(Types.kFisher, "Fisher:VarTransform=G")
+    text = written("weights.xml")
+    for cls in range(3):
+        assert f'Name="GaussTransform var1 cls{cls}"' in text
+        assert f'Name="Cumulative_Var1_cls{cls}_' in text
+    # They are declared without the options of a kernel estimate.
+    assert text.count('KDE_type="0" KDE_iter="1" KDE_border="1"') == 9
+    assert text.count('KDE_finefactor="0.0000000000000000e+00"') == 9
+
+
+def test_the_chance_of_being_signal_is_read_at_the_output_before_it_is_rounded():
+    factory = Factory("job", None, "!V:Silent:!Color:AnalysisType=Classification")
+    data = loader()
+    method = factory.BookMethod(data, Types.kFisher, "M", "Fisher:CreateMVAPdfs")
+    factory.TrainAllMethods()
+    (item,) = factory.booked["ds"]
+    exact = method.mva(data.dataset().train)
+    assert np.any(exact != exact.astype(np.float32))
+    expected = np.asarray(method.proba(exact, 0.5), dtype=np.float32)
+    assert np.array_equal(item.extra["prob_train"], expected)

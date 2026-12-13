@@ -4,6 +4,7 @@ built, trained, described and written.
 
 from __future__ import annotations
 
+import math
 import sys
 import time
 from typing import TYPE_CHECKING, Any
@@ -31,6 +32,9 @@ LOSSES = {
 }
 #: The letter of the function the output is put through.
 OUTPUTS = {"sigmoid": "S", "softmax": "T", "linear": "I"}
+#: How many events a network read from its file is put to at once - ``GetMvaValues``' default,
+#: the file not saying what it was trained with - and how many if it has so many inputs.
+BATCH, FEWER, MANY_INPUTS = 1000, 100, 1000
 
 
 class Deep:
@@ -143,7 +147,9 @@ class Deep:
     def read(self, node: Any) -> None:
         """The network a weight file holds, put through what its analysis puts it through."""
         read = from_xml(node)
-        read.output, read.batch = self.network.output, self.network.batch
+        read.output = self.network.output
+        if self.method.analysis == CLASSIFICATION:
+            read.batch = FEWER if math.prod(read.shape) > MANY_INPUTS else BATCH
         self.network = read
 
 

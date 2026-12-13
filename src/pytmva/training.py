@@ -42,7 +42,9 @@ def evaluate_sample(method: Method, events: Events, kind: str, dataset: str) -> 
         header = (
             f"[{dataset}] : Evaluation of {method.name} on {kind} sample ({len(events)} events)"
         )
-        for _ in range(method.evaluation_headers):
+        method.log.header(header)
+        method.evaluating(events, kind)
+        if method.evaluation_headers > 1:
             method.log.header(header)
     else:
         method.log.info(f"Dataset[{dataset}] : Create results for {kind}")
@@ -274,7 +276,11 @@ class Training:
         method.log.info(
             f"Dataset[{method.dsi.name}] : Evaluation of {method.name} on training sample"
         )
-        item.extra["prob_train"] = np.asarray(method.proba(values, 0.5), dtype=np.float32)
+        # ``AddClassifierOutputProb`` asks for each output again, so that it is not the one kept
+        # in single precision.
+        item.extra["prob_train"] = np.asarray(
+            method.proba(item.train_values, 0.5), dtype=np.float32
+        )
         for pdf in pdfs:
             for histogram in (pdf.original, pdf.smoothed, pdf.fine):
                 self.output.write(where, histogram)

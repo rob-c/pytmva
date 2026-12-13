@@ -214,6 +214,8 @@ class Method:
 
     #: How often ``GetMvaValues`` says which sample it evaluates: twice, but once for a Category.
     evaluation_headers: ClassVar[int] = 2
+    #: Does ``GetMvaValues`` transform a sample's events all at once, saying what came of them?
+    collects: ClassVar[bool] = False
     #: Does booking the method build the data set, as ``LD``'s ``ProcessOptions`` does?
     needs_data: ClassVar[bool] = False
 
@@ -221,6 +223,9 @@ class Method:
         """What the method does once booked: build the data set, or say how it will train."""
         if self.needs_data and self.loader is not None:
             self.loader.dataset()
+
+    def evaluating(self, events: Events, kind: str) -> None:
+        """What ``GetMvaValues`` says before it evaluates a sample: of most methods nothing."""
 
     def train_on(self, events: Events) -> None:
         """Train on ``events``, put through the method's own transformations, and time it."""

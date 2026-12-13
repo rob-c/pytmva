@@ -183,8 +183,12 @@ def interpolate(
 class PDF:
     """One density: the original histogram, its smoothed copy, and the fine histogram read back."""
 
-    def __init__(self, name: str, spec: PDFSettings, normalise: bool = True) -> None:
+    def __init__(
+        self, name: str, spec: PDFSettings, normalise: bool = True, estimates: bool = True
+    ) -> None:
         self.name = name
+        #: Was it declared with the options of a kernel estimate, whether it is one or not?
+        self.estimates = estimates
         self.spec = spec
         self.normalise = normalise
         self.log = Logger(name)
@@ -297,10 +301,10 @@ class PDF:
             MinNSmooth=low,
             MaxNSmooth=high,
             InterpolMethod=INTERPOLATIONS.get(self.spec.interpolation, 2),
-            KDE_type=1,
+            KDE_type=int(self.estimates),
             KDE_iter=1,
             KDE_border=1,
-            KDE_finefactor=number(1.0),
+            KDE_finefactor=number(float(self.estimates)),
         )
         axis = self.original.axes[0]
         contents = hists.bins(self.original)[1:-1]

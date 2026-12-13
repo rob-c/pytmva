@@ -31,6 +31,7 @@ class MethodDL(Method):
     """``TMVA::MethodDL``: a network of layers, trained in batches."""
 
     type_name = "DL"
+    collects = True
     analyses = frozenset({CLASSIFICATION, REGRESSION, MULTICLASS})
     defaults: ClassVar[dict[str, Any]] = {
         "InputLayout": "0|0|0",
@@ -60,6 +61,8 @@ class MethodDL(Method):
         self.architecture = str(self.opt("Architecture")).upper()
         self.option_values["Architecture"] = "CPU"  # the one there is, whatever was asked for
         self.history: dict[str, list[tuple[int, float]]] = {"trainingError": [], "valError": []}
+        #: The samples whose events have been transformed as one.
+        self.collected: set[str] = set()
         try:
             self.deep = Deep(self)
         except ValueError as why:
@@ -112,7 +115,19 @@ class MethodDL(Method):
         if self.handler.transforms:
             self.handler.print_stats(events)
         self.history = {"trainingError": [], "valError": []}
+        self.collected.add("training")
         self.deep.train(events, nvalid)
+
+    def evaluating(self, events: Events, kind: str) -> None:
+        """``MethodDL::GetMvaValues``: the batches a sample is evaluated in, as many events as
+        were trained on at once or, of a network read from its file, a number of TMVA's own;
+        and what its events are transformed to, the first time they are."""
+        size = min(self.deep.network.batch, len(events))
+        self.log.info(f"Evaluate deep neural network on CPU using batches with size = {size}")
+        self.log.info("")
+        if self.handler.transforms and kind not in self.collected:
+            self.handler.print_stats(self.handler.apply(events))
+        self.collected.add(kind)
 
     def evaluate(self, values: Any) -> Any:
         found = self.deep.network(values)

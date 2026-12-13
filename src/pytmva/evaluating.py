@@ -86,7 +86,7 @@ class Evaluating(EvaluatingModes):
                 self.output.write(method_directory(method), histogram)
             self._write_evaluation(item, test)
             return dict(found)
-        if method.handler.transforms:
+        if method.handler.transforms and not method.collects:
             method.handler.print_stats(method.handler.apply(test))
         method.log.header(
             f"[{method.dsi.name}] : Loop over test events and fill histograms with classifier "
@@ -105,6 +105,7 @@ class Evaluating(EvaluatingModes):
         efficiencies.test(values, signal, test.weights, tested.xmin, top)
         train = dataset.train
         method.sample_kind = ""
+        method.evaluating(train, "training")
         train_values = method.mva(train)
         efficiencies.train(
             train_values, _signal(item, train.classes), train.weights, tested.xmin, top
