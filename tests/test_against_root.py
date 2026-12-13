@@ -15,8 +15,8 @@ import numpy as np
 import pytest
 from pymaths import contraction
 
-from pytmva import Reader, Types
-from pytmva.log import TMVAError
+from pytmva import Reader, Types, growing
+from pytmva.log import CONFIG, TMVAError
 from trees import (
     VARIABLES,
     counting_loader,
@@ -284,3 +284,47 @@ def test_a_regression_answers_what_roots_does(kind, options, expected):
 def test_a_classifier_of_several_classes_answers_what_roots_does(kind, options, expected):
     trained(getattr(Types, f"k{kind}"), options, multiclass_loader(), "Multiclass")
     assert answers("EvaluateMulticlass", VARIABLES) == pytest.approx(np.array(expected), rel=1e-6)
+
+
+@pytest.mark.parametrize(
+    ("options", "expected"),
+    [
+        (
+            "NTrees=60:MaxDepth=3",
+            [-0.25008463562149386, 0.32239260993924285, 0.33200096131314438, 0.24415847954114547],
+        ),
+        (
+            "NTrees=60:MaxDepth=3:nCuts=2",
+            [-0.058580785949737188, 0.23246837032636775, 0.087513402953861091, 0.36142302759202316],
+        ),
+    ],
+)
+def test_trees_grown_by_four_threads_answer_what_roots_do(monkeypatch, options, expected):
+    # ``ROOT::EnableImplicitMT(4)``: with two cuts a variable the threads share the events out,
+    # and with twenty the variables.
+    monkeypatch.setattr(CONFIG, "threads", lambda: 4)
+    trained(Types.kBDT, options)
+    assert answers("EvaluateMVA", VARIABLES) == pytest.approx(expected, rel=1e-12)
+
+
+@pytest.mark.parametrize("fused", [True, False])
+def test_a_regression_grown_by_four_threads_answers_what_roots_does(monkeypatch, fused):
+    monkeypatch.setattr(CONFIG, "threads", lambda: 4)
+    monkeypatch.setattr(growing, "CONTRACTS", fused)
+    trained(
+        Types.kBDT,
+        "NTrees=40:MaxDepth=3:nCuts=4:BoostType=AdaBoostR2",
+        regression_loader(),
+        "Regression",
+    )
+    assert answers("EvaluateRegression", VARIABLES[:2]) == pytest.approx(
+        [33.481575, 13.5537519, 12.775013, 12.775013], rel=1e-6
+    )
+
+
+def test_each_thread_sums_the_events_it_is_given_before_they_are_summed_together():
+    weights = np.array([1e16, 1.0, 1.0, 1.0, 1.0, 1.0])
+    sample = growing.Sample(np.zeros((6, 1), np.float32), np.ones(6, bool), weights)
+    # Added to the first of them one by one, the others are lost.
+    assert growing._totals(sample, 1) == (1e16, 0.0)
+    assert growing._totals(sample, 2) == (1e16 + 4.0, 0.0)

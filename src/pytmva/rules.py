@@ -24,7 +24,7 @@ from pymaths.contraction import fmuladd
 
 from .growing import Plan, Sample, grow, running_sum
 from .hooks import TRandom3, global_random
-from .log import Logger
+from .log import CONFIG, Logger
 from .shuffle import DefaultRandomEngine, shuffle
 from .trees import Tree
 
@@ -143,6 +143,7 @@ class _Grower:
                 cuts=CUTS,
                 nvars=None if self.boosted else int(np.sqrt(size) + 0.6),
                 poisson_nvars=False,
+                threads=CONFIG.GetNCpu(),
             )
             rows = np.array(self.order[: self.drawn])
             weights = self.sample.weights * self.boost

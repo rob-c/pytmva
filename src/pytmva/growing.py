@@ -15,6 +15,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from functools import partial
+from itertools import pairwise, starmap
 from typing import Any
 
 import numpy as np
@@ -37,6 +38,22 @@ NEAR = 1e-10
 def running_sum(values: Any) -> float:
     """The sum of ``values`` added up one after another, as a loop adds them."""
     return float(np.add.accumulate(values)[-1]) if len(values) else 0.0
+
+
+def _shares(size: int, pieces: int) -> list[slice]:
+    """What each of ``pieces`` threads is given of ``size`` events."""
+    ends = [int(piece / pieces * size) for piece in range(pieces + 1)]
+    return list(starmap(slice, pairwise(ends)))
+
+
+def _totals(sample: Sample, pieces: int) -> tuple[float, float]:
+    """The weights of a node's signal and of its background: each piece's, then those."""
+    s, b = [], []
+    for share in _shares(len(sample), pieces):
+        weights, signal = sample.weights[share], sample.signal[share]
+        s.append(running_sum(weights[signal]))
+        b.append(running_sum(weights[~signal]))
+    return running_sum(s), running_sum(b)
 
 
 def _gini(s: Any, b: Any) -> Any:
@@ -91,6 +108,13 @@ class Plan:
     poisson_nvars: bool = True
     #: The variables declared integers, whose bins are their values.
     integers: tuple[int, ...] = ()
+    #: How many threads share a node's events between them, and each sum them by itself.
+    threads: int = 1
+
+    def pieces(self, variables: int, events: int) -> int:
+        """How many pieces ``TrainNodeFast`` sums a node's events in: where they are few beside
+        the cuts, the threads share out the variables instead and each sums every event."""
+        return self.threads if events >= variables * self.cuts * self.threads * 2 else 1
 
 
 @dataclass
@@ -159,8 +183,7 @@ def grow(plan: Plan, sample: Sample, seed: int = 0) -> tuple[Tree, Any]:
 
 def _build(made: Grown, sample: Sample, depth: int) -> int:
     """``BuildTree``: a node of the sample and, the right side first, everything below it."""
-    s = running_sum(sample.weights[sample.signal])
-    b = running_sum(sample.weights[~sample.signal])
+    s, b = _totals(sample, made.plan.threads)
     purity = _purity(np.float32(s), np.float32(b))
     row: dict[str, Any] = {
         "var": -1, "cut": 0.0, "ctype": 1, "left": -1, "right": -1, "depth": depth,
@@ -169,7 +192,7 @@ def _build(made: Grown, sample: Sample, depth: int) -> int:
     index = len(made.rows)
     made.rows.append(row)
     if made.plan.separation is None:
-        _fit_target(row, sample, s + b)
+        _fit_target(row, sample, s + b, made.plan.threads)
     gain = _best_cut(made, row, sample, (s, b)) if _divisible(made, sample, s, b, depth) else 0.0
     if gain < np.finfo(np.float64).eps:
         # A leaf that answers a target is of no class, and keeps the type of a node just made.
@@ -188,10 +211,13 @@ def _purity(s: Any, b: Any) -> Any:
     return s / (s + b) if s + b > 0 else np.float32(0.5)
 
 
-def _fit_target(row: dict[str, Any], sample: Sample, total: float) -> None:
+def _fit_target(row: dict[str, Any], sample: Sample, total: float, pieces: int) -> None:
     """The mean of the target in a node, its response, and its spread."""
-    first = accumulate(0.0, sample.weights, sample.target)
-    second = accumulate(0.0, sample.weights * sample.target, sample.target)
+    product, shares = sample.weights * sample.target, _shares(len(sample), pieces)
+    first, second = (
+        running_sum([accumulate(0.0, heads[share], sample.target[share]) for share in shares])
+        for heads in (sample.weights, product)
+    )
     row["response"] = first / total
     mean, square = first / total * first / total, second / total
     if not _almost_equal(square, mean, np.float64):
@@ -250,15 +276,19 @@ def _best_cut(
     """
     use = _chosen_variables(made, sample.values.shape[1])
     if made.plan.cuts <= 0:
-        return _any_cut(made, row, sample, use, totals)
+        return _any_cut(made, row, sample, use, _totals(sample, 1))
     low, high = sample.values.min(axis=0), sample.values.max(axis=0)
     use &= ~_almost_equal(high, low, np.float32)
     if not use.any():
         return 0.0
-    binned = _binned(made.plan, sample, np.flatnonzero(use), low, high)
+    pieces = made.plan.pieces(len(use), len(sample))
+    if pieces != made.plan.threads:
+        totals = _totals(sample, pieces)
+    shares = _shares(len(sample), pieces)
+    binned = _binned(made.plan, sample, np.flatnonzero(use), (low, high), shares)
     gains = _gains(made, binned, len(sample), totals)
     if made.plan.separation is None and CONTRACTS and _undecided(binned, gains):
-        _fused_sums(binned, sample)
+        _fused_sums(binned, sample, shares)
         gains = _gains(made, binned, len(sample), totals)
     at = int(np.argmax(gains))
     gain = float(gains.flat[at])
@@ -309,9 +339,9 @@ def _any_cut(
     return gain
 
 
-def _binned(plan: Plan, sample: Sample, variables: Any, low: Any, high: Any) -> Binned:
+def _binned(plan: Plan, sample: Sample, variables: Any, ends: Any, shares: list[slice]) -> Binned:
     """The bins of each variable, and the running sums of the events up to each cut."""
-    low, high = low[variables].astype(np.float64), high[variables].astype(np.float64)
+    low, high = (end[variables].astype(np.float64) for end in ends)
     whole = np.isin(variables, plan.integers)
     nbins = np.where(whole, high - low + 1, plan.cuts + 1).astype(np.int64)
     width = np.where(whole, 1.0, (high - low) / nbins)
@@ -320,38 +350,44 @@ def _binned(plan: Plan, sample: Sample, variables: Any, low: Any, high: Any) -> 
     place = ((sample.values[:, variables] - low) * np.where(whole, 1.0, 1.0 / width)).astype(int)
     bins = np.clip(place, 0, nbins - 1) + np.arange(len(variables)) * wide
     found = Binned(variables, cuts, bins, nbins - 1, {})
-    signal = sample.signal
+    everyone = np.ones(len(sample), dtype=bool)
     for name, of, weights in (
-        ("s", signal, sample.weights),
-        ("b", ~signal, sample.weights),
-        ("ns", signal, None),
-        ("nb", ~signal, None),
+        ("s", sample.signal, sample.weights),
+        ("b", ~sample.signal, sample.weights),
+        ("ns", sample.signal, None),
+        ("nb", ~sample.signal, None),
     ):
-        _sum_bins(found, name, bins[of], None if weights is None else weights[of])
+        _sum_bins(found, name, of, weights, shares)
     if plan.separation is None:
         product = sample.weights * sample.target
-        _sum_bins(found, "t", bins, product)
-        _sum_bins(found, "t2", bins, product * sample.target)
+        _sum_bins(found, "t", everyone, product, shares)
+        _sum_bins(found, "t2", everyone, product * sample.target, shares)
     return found
 
 
-def _sum_bins(binned: Binned, name: str, bins: Any, weights: Any) -> None:
+def _sum_bins(binned: Binned, name: str, of: Any, weights: Any, shares: list[slice]) -> None:
     """``name`` summed in the events' order per bin, then bin after bin up to each cut."""
     size, wide = len(binned.variables), binned.cuts.shape[1] + 1
-    repeated = None if weights is None else np.repeat(weights, size)
-    cells = np.bincount(bins.ravel(), repeated, size * wide).reshape(size, wide)
-    binned.sums[name] = np.add.accumulate(cells, axis=1)
+    cells: Any = 0
+    for share in shares:
+        within = of[share]
+        repeated = None if weights is None else np.repeat(weights[share][within], size)
+        cells = cells + np.bincount(binned.bins[share][within].ravel(), repeated, size * wide)
+    binned.sums[name] = np.add.accumulate(cells.reshape(size, wide), axis=1)
 
 
-def _fused_sums(binned: Binned, sample: Sample) -> None:
+def _fused_sums(binned: Binned, sample: Sample, shares: list[slice]) -> None:
     """The target's sums again, each product added with one rounding as the machine adds it."""
     size, wide = len(binned.variables), binned.cuts.shape[1] + 1
-    bins = binned.bins.ravel()
-    target = np.repeat(sample.target, size)
-    weights = np.repeat(sample.weights, size)
-    for name, heads in (("t", weights), ("t2", weights * target)):
+    product = sample.weights * sample.target
+    for name, heads in (("t", sample.weights), ("t2", product)):
         cells = np.zeros(size * wide)
-        accumulate_at(cells, bins, heads, target)
+        for share in shares:
+            summed, target = np.zeros(size * wide), np.repeat(sample.target[share], size)
+            accumulate_at(
+                summed, binned.bins[share].ravel(), np.repeat(heads[share], size), target
+            )
+            cells += summed
         binned.sums[name] = np.add.accumulate(cells.reshape(size, wide), axis=1)
 
 
