@@ -134,6 +134,8 @@ class Method:
         self.n_train = 0
         #: The loader the method was booked with, which the Factory sets.
         self.loader: Any = None
+        #: Has the Factory a file for what a training leaves beside its weights?
+        self.has_output = False
         #: The training events before any transformation, for a method that transforms per class.
         self.raw_train: Events | None = None
         self.option_values = {

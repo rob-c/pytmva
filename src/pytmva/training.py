@@ -225,6 +225,7 @@ class Training:
         if method.opt("H"):
             print_help(method.log, method.type_name, method.name)
         train = dataset.train
+        method.has_output = not self.output.silent
         method.train_on(train)
         self.log.info(
             f"Elapsed time for training with {len(train)} events: "

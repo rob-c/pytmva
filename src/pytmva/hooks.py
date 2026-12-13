@@ -14,6 +14,8 @@ __all__ = [
     "use_io_hooks",
     "use_plugin_require",
     "use_formula_hooks",
+    "use_random",
+    "global_random",
     "require_plugin",
     "open_root",
     "create_root",
@@ -33,6 +35,8 @@ _UPDATE_ROOT: Any = None
 _SPEC_OF: Any = None
 _OBJ_STRING: Any = None
 _WRITE_FOAMS: Any = None
+_GLOBAL_RANDOM: Any = None
+_OWN_RANDOM: Any = None
 _COMPILE_FORMULA: Any = _default_compile
 _FORMULA_CASTS: Any = _DEFAULT_CASTS
 _FORMULA_CAST: Any = _default_cast
@@ -128,6 +132,22 @@ def obj_string(*args: Any, **kwargs: Any) -> Any:
 def foam_writer() -> Any:
     """The host's writer of foams as TMVA's objects, or nothing where it has none."""
     return _WRITE_FOAMS
+
+
+def use_random(provider: Any) -> None:
+    """Install what gives the session's generator, ROOT's ``gRandom``, at the time it is asked."""
+    global _GLOBAL_RANDOM
+    _GLOBAL_RANDOM = provider
+
+
+def global_random() -> Any:
+    """The session's generator: the host's, or one of this package's seeded as ROOT's is."""
+    global _OWN_RANDOM
+    if _GLOBAL_RANDOM is not None:
+        return _GLOBAL_RANDOM()
+    if _OWN_RANDOM is None:
+        _OWN_RANDOM = TRandom3(4357)
+    return _OWN_RANDOM
 
 
 def use_formula_hooks(

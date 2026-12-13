@@ -17,7 +17,7 @@ from typing import Any
 
 from .hooks import TRandom3
 
-__all__ = ["RandomGenerator", "shuffle"]
+__all__ = ["DefaultRandomEngine", "RandomGenerator", "shuffle"]
 
 #: ``kMaxUInt``, the top of the generator's range.
 MAX_UINT = 4294967295
@@ -32,9 +32,36 @@ class RandomGenerator:
     def __call__(self) -> int:
         return int(self._random.integer(MAX_UINT))
 
+    def bits(self, width: int) -> int:
+        """The low bits of one draw, which every value of so many bits is as likely to be."""
+        return self() & ((1 << width) - 1)
+
     def rndm(self) -> float:
         """The generator's ``Rndm()``, for the few places TMVA asks it directly."""
         return float(self._random.rndm())
+
+
+class DefaultRandomEngine:
+    """libc++'s ``std::default_random_engine``: the linear congruential ``minstd_rand``."""
+
+    #: The engine's multiplier and modulus, whose draws are in ``[1, MODULUS - 1]``.
+    MULTIPLIER, MODULUS = 48271, 2147483647
+
+    def __init__(self, seed: int = 1) -> None:
+        self._state = seed
+
+    def __call__(self) -> int:
+        self._state = self._state * self.MULTIPLIER % self.MODULUS
+        return self._state
+
+    def bits(self, width: int) -> int:
+        """``__independent_bits_engine``: low bits of a draw, drawn again while it is past the
+        last whole run of so many bits, the engine's range being no power of two."""
+        whole = (self.MODULUS - 1) >> width << width
+        while True:
+            value = self() - 1
+            if value < whole:
+                return value & ((1 << width) - 1)
 
 
 def _bits(span: int) -> int:
@@ -49,9 +76,9 @@ def draw_below(generator: Any, span: int) -> int:
     """``uniform_int_distribution<ptrdiff_t>(0, span - 1)(generator)`` as libc++ draws it."""
     if span == 1:
         return 0
-    mask = (1 << _bits(span)) - 1
+    width = _bits(span)
     while True:
-        value = generator() & mask
+        value = generator.bits(width)
         if value < span:
             return int(value)
 

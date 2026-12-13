@@ -6,36 +6,106 @@ from typing import Any
 
 import numpy as np
 
-from ..rules import Rule
+from .. import hists
+from ..rules import Forest, Rule, distance
 from ..xmlfile import Node, children, number
 
-__all__ = ["add_weights", "print_model", "print_summary", "read_weights"]
+__all__ = [
+    "add_weights",
+    "distances_histogram",
+    "print_model",
+    "print_summary",
+    "read_weights",
+    "rule_columns",
+    "rules_apart",
+]
 
 #: ``ELearningModel``, as the weight file numbers it.
 LEARNING = {(True, True): 0, (True, False): 1, (False, True): 2}
+#: The members of the linear terms, against the attribute of the weight file each is.
+LINEAR = {
+    "lin_coef": "Coeff",
+    "lin_norm": "Norm",
+    "lin_dm": "DM",
+    "lin_dp": "DP",
+    "lin_importance": "Importance",
+}
+#: What is said in place of the weight of a linear term that was dropped.
+LOW = "-> importance below threshold =  "
 #: A rule of ``=`` signs.
 BAR = "================================================================"
 #: A rule of ``-`` signs.
 DASHES = "----------------------------------------------------------------"
 
 
-def print_summary(method: Any, generated: int, events: int) -> None:
+def _spread(values: Any) -> float:
+    """The square root of ``ComputeVariance``, which of fewer than two values is nothing."""
+    return float(np.std(values, ddof=1)) if len(values) > 1 else 0.0
+
+
+def print_summary(method: Any, forest: Forest, generated: int) -> None:
     """``PrintRuleGen``: the ensemble's summary."""
     log = method.log
-    cuts = np.array([len(rule.cuts) for rule in method.rules], dtype=np.float64)
+    cuts = np.array([rule.ncuts for rule in method.rules], dtype=np.float64)
     log.header("-------------------RULE ENSEMBLE SUMMARY------------------------")
-    boost = str(method.opt("ForestType")).lower() == "adaboost"
-    log.info(f"Tree training method               : {'AdaBoost' if boost else 'Random'}")
-    log.info(f"Number of events per tree          : {events}")
-    log.info(f"Number of trees                    : {int(method.opt('nTrees'))}")
+    boosted = method.opt("ForestType") != "random"
+    log.info(f"Tree training method               : {'AdaBoost' if boosted else 'Random'}")
+    log.info(f"Number of events per tree          : {forest.sampled}")
+    log.info(f"Number of trees                    : {len(forest.trees)}")
     log.info(f"Number of generated rules          : {generated}")
     log.info(f"Idem, after cleanup                : {len(method.rules)}")
     log.info(f"Average number of cuts per rule    : {cuts.mean() if len(cuts) else 0:8.2f}")
-    log.info(
-        f"Spread in number of cuts per rules : {cuts.std(ddof=1) if len(cuts) > 1 else 0:8.2f}"
-    )
+    log.info(f"Spread in number of cuts per rules : {_spread(cuts):8.2f}")
     log.info(DASHES)
     log.info("")
+
+
+def rules_apart(rules: list[Rule], spreads: Any) -> dict[str, Any]:
+    """``RuleDistNtuple``: how far apart each two rules are that cut the same sides of the same
+    variables, and how many cuts and variables the first of them has."""
+    found = [
+        (distance(rule, other, spreads), rule.ncuts, len(rule.cuts))
+        for at, rule in enumerate(rules)
+        for other in rules[at + 1 :]
+    ]
+    kept = np.array([row for row in found if row[0] > -0.5], dtype=np.float64).reshape(-1, 3)
+    return {"dist": kept[:, 0], "ncuts": kept[:, 1], "nvars": kept[:, 2]}
+
+
+def distances_histogram(distances: Any) -> Any:
+    """``RuleDist``: the distances of the rules left, on an axis from the least to the largest -
+    or, of none, between the numbers those were to be found from."""
+    if len(distances):
+        axis = hists.auto_axis(100, min(distances), max(distances), distances)
+        made = hists.book("RuleDist", "Rule distances", *axis)
+        made.fill(distances)
+        return made
+    made = hists.book("RuleDist", "Rule distances", 100, 0.0, 1.0)
+    made._core["fXaxis"].update(fXmin=1000000.0, fXmax=-1.0)
+    return made
+
+
+def rule_columns(rules: list[Rule], reference: float, inside: Any, first: Any) -> dict[str, Any]:
+    """``MonitorNtuple_RuleFit``: each rule's fit, and how the events it accepts are tagged - as
+    signal, the first class, or as background - and what they are."""
+    tagged = inside.sum(axis=0)
+    share = (inside & first[:, None]).sum(axis=0) / np.maximum(tagged, 1)
+    signal = np.array([rule.purity > 0.5 for rule in rules], dtype=bool)
+    wrong = (tagged - (inside & first[:, None]).sum(axis=0)) / np.maximum(tagged, 1)
+    return {
+        "importance": np.array([rule.importance / reference for rule in rules]),
+        "support": np.array([rule.support for rule in rules]),
+        "coefficient": np.array([rule.coefficient for rule in rules]),
+        "ncuts": np.array([rule.ncuts for rule in rules], dtype=np.int32),
+        "nvars": np.array([len(rule.cuts) for rule in rules], dtype=np.int32),
+        "type": np.where(signal, 1, -1).astype(np.int32),
+        "ptag": tagged / len(first),
+        "pss": np.where(signal, share, 0.0),
+        "psb": np.where(signal, wrong, 0.0),
+        "pbs": np.where(signal, 0.0, share),
+        "pbb": np.where(signal, 0.0, wrong),
+        "soversb": np.array([rule.purity for rule in rules]),
+    }
 
 
 def _cut_line(rule: Rule, labels: list[str]) -> list[str]:
@@ -81,7 +151,8 @@ def _print_linear(method: Any, labels: list[str]) -> None:
     for index, label in enumerate(labels):
         weight = method.lin_coef[index] * method.lin_norm[index]
         share = method.lin_importance[index] / method.reference
-        log.info(f"{label:>{max(width, 8)}} :  {weight:10.3e} :  {share:3.3f}")
+        told = f" :  {weight:10.3e} :  " if method.lin_ok[index] else LOW
+        log.info(f"{label:>{max(width, 8)}}{told}{share:3.3f}")
     log.info(rule_)
 
 
@@ -91,8 +162,9 @@ def _print_rules(method: Any, labels: list[str]) -> None:
     log.info(f"Number of rules = {len(method.rules)}")
     shown = min(10, len(method.rules))
     log.info(f"Printing the first {shown} rules, ordered in importance.")
-    ranked = sorted(method.rules, key=lambda rule: rule.importance, reverse=True)
-    for place, rule in enumerate(ranked[:shown], start=1):
+    ranked = sorted(((rule.importance, at) for at, rule in enumerate(method.rules)), reverse=True)
+    for place, (_, at) in enumerate(ranked[:shown], start=1):
+        rule = method.rules[at]
         log.info(f"Rule {place:4d} : Importance  = {rule.importance / method.reference:1.4f}")
         for line in _cut_line(rule, labels):
             log.info(line)
@@ -102,7 +174,6 @@ def _print_rules(method: Any, labels: list[str]) -> None:
 
 def add_weights(method: Any, node: Node) -> None:
     """``RuleFit::AddXMLTo``: the ensemble, its rules and its linear terms."""
-    supports = [rule.support for rule in method.rules]
     weights = node.add(
         "Weights",
         NRules=len(method.rules),
@@ -110,7 +181,7 @@ def add_weights(method: Any, node: Node) -> None:
         LearningModel=LEARNING[(method.use_rules, method.use_linear)],
         ImportanceCut=number(method.opt("MinImp")),
         LinQuantile=number(method.opt("LinQuantile")),
-        AverageSupport=number(np.mean(supports) if supports else 0.0),
+        AverageSupport=number(method.average_support),
         AverageRuleSigma=number(method.average_sigma),
         Offset=number(method.offset),
     )
@@ -128,9 +199,9 @@ def _add_rule(weights: Node, rule: Rule, reference: float) -> None:
         Coeff=number(rule.coefficient),
         Support=number(rule.support),
         Sigma=number(rule.sigma),
-        Norm=number(1.0 / rule.sigma if rule.sigma else 1.0),
-        SSB=number(0.0),
-        SSBNeve=number(0.0),
+        Norm=number(rule.norm),
+        SSB=number(rule.purity),
+        SSBNeve=number(rule.accepted),
         Nvars=len(rule.cuts),
     )
     for index, (low, high) in sorted(rule.cuts.items()):
@@ -145,34 +216,31 @@ def _add_rule(weights: Node, rule: Rule, reference: float) -> None:
 
 
 def _add_linear(weights: Node, method: Any) -> None:
-    """The linear terms, each marked ``OK`` if the model has them."""
-    count = len(method.lin_norm)
-    coefficients = method.lin_coef if method.use_linear else np.zeros(count)
-    importance = method.lin_importance if method.use_linear else np.zeros(count)
-    for v in range(count):
+    """The linear terms, each marked ``OK`` unless it was dropped."""
+    for v in range(len(method.lin_norm)):
         weights.add(
             "Linear",
-            OK=int(method.use_linear),
-            Coeff=number(coefficients[v]),
+            OK=int(method.lin_ok[v]),
+            Coeff=number(method.lin_coef[v]),
             Norm=number(method.lin_norm[v]),
             DM=number(method.lin_dm[v]),
             DP=number(method.lin_dp[v]),
-            Importance=number(importance[v]),
+            Importance=number(method.lin_importance[v]),
         )
 
 
 def read_weights(method: Any, node: Any) -> None:
     """``RuleFit::ReadFromXML``: TMVA's weight files as well as xrdroot's."""
     method.offset = float(node.get("Offset"))
-    method.average_sigma = float(node.get("AverageRuleSigma", 0.4))
+    method.average_support = float(node.get("AverageSupport"))
+    method.average_sigma = float(node.get("AverageRuleSigma"))
     method.rules = [_read_rule(item) for item in children(node, "Rule")]
     linear = children(node, "Linear")
-    method.use_linear = any(item.get("OK") == "1" for item in linear)
-    method.use_rules = bool(method.rules)
-    method.lin_coef = np.array([float(str(i.get("Coeff"))) * (i.get("OK") == "1") for i in linear])
-    for name, key in (("lin_norm", "Norm"), ("lin_dm", "DM"), ("lin_dp", "DP")):
-        setattr(method, name, np.array([float(str(i.get(key))) for i in linear]))
-    method.lin_importance = np.array([float(str(i.get("Importance"))) for i in linear])
+    model = int(node.get("LearningModel"))
+    method.use_rules, method.use_linear = next(k for k, at in LEARNING.items() if at == model)
+    method.lin_ok = np.array([item.get("OK") == "1" for item in linear], dtype=bool)
+    for name, key in LINEAR.items():
+        setattr(method, name, np.array([float(str(item.get(key))) for item in linear]))
 
 
 def _read_rule(item: Any) -> Rule:
@@ -182,6 +250,8 @@ def _read_rule(item: Any) -> Rule:
         importance=float(item.get("Importance")),
         support=float(item.get("Support")),
         sigma=float(item.get("Sigma")),
+        purity=float(item.get("SSB")),
+        accepted=float(item.get("SSBNeve")),
     )
     for cut in children(item, "Cut"):
         low = float(str(cut.get("Min"))) if cut.get("DoMin") == "T" else None
