@@ -31,7 +31,7 @@ from pytmva.sofie.unordered import UnorderedMap
 if TYPE_CHECKING:
     from pytmva.sofie.operators import Operator
 
-__all__ = ["Model", "Options"]
+__all__ = ["Header", "Model", "Options"]
 
 #: The standard headers the generated code may ask for; SOFIE leaves any other out.
 _ALLOWED = ("vector", "algorithm", "cmath", "memory", "span")
@@ -50,8 +50,8 @@ class Options(IntFlag):
     GNN_COMPONENT = 0x10
 
 
-class Model:
-    """A network to be written as code: its tensors, and the operators that work on them."""
+class Header:
+    """``SOFIE::RModel_Base``: code in a header of its own, and what it has to include."""
 
     def __init__(self, file_name: str = "", parsed: str = "") -> None:
         self.file_name = file_name
@@ -65,6 +65,25 @@ class Model:
         #: Where the weights are kept: ``"text"``, ``"root"`` or nowhere.
         self.weight_file = "text"
         self.use_weight_file = True
+
+    def need_header(self, name: str) -> None:
+        """``AddNeededStdLib``: a standard header the code includes."""
+        if name in _ALLOWED:
+            self.headers[name] = True
+
+    def need_routines(self, names: Iterable[str]) -> None:
+        """``AddBlasRoutines``: the BLAS functions the code declares."""
+        for name in names:
+            self.routines[name] = True
+
+
+class Model(Header):
+    """A network to be written as code: its tensors, and the operators that work on them."""
+
+    def __init__(self, file_name: str = "", parsed: str = "") -> None:
+        super().__init__(file_name, parsed)
+        #: Where its weights begin in the file, for a part of a graph network that shares one.
+        self.place: int | None = None
         self.use_session = True
         self.verbose = False
         self.batch_size = -1
@@ -84,16 +103,6 @@ class Model:
         self.pool = MemoryPool()
 
     # what a parser tells the model
-
-    def need_header(self, name: str) -> None:
-        """``AddNeededStdLib``: a standard header the code includes."""
-        if name in _ALLOWED:
-            self.headers[name] = True
-
-    def need_routines(self, names: Iterable[str]) -> None:
-        """``AddBlasRoutines``: the BLAS functions the code declares."""
-        for name in names:
-            self.routines[name] = True
 
     def _new(self, name: str, what: str) -> str:
         """A tensor's name in C++, which no other tensor of the model may have."""

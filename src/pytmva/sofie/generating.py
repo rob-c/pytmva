@@ -26,10 +26,10 @@ from pytmva.sofie.weights import reading
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-    from pytmva.sofie.model import Model
+    from pytmva.sofie.model import Header, Model
     from pytmva.sofie.tensors import Initialized
 
-__all__ = ["generated"]
+__all__ = ["component", "generated", "heading"]
 
 #: How each BLAS function a model may need is declared.
 _DECLARED = {
@@ -59,6 +59,12 @@ _DECLARED = {
 
 def generated(model: Model) -> str:
     """The whole header of a model that is ready."""
+    ending = f"}} //TMVA_SOFIE_{model.name}\n\n#endif  // ROOT_TMVA_SOFIE_{model.name.upper()}\n"
+    return f"{heading(model)}{_session(model)}{ending}"
+
+
+def heading(model: Header) -> str:
+    """A header's first lines: what it includes, its namespace and the BLAS functions in it."""
     guard = f"ROOT_TMVA_SOFIE_{model.name.upper()}"
     parts = [
         f"//Code generated automatically by TMVA for Inference of Model file "
@@ -71,13 +77,11 @@ def generated(model: Model) -> str:
         '#include "TFile.h"\n' if model.weight_file == "root" else "",
         f"\nnamespace TMVA_SOFIE_{model.name}{{\n",
         _blas(model),
-        _session(model),
-        f"}} //TMVA_SOFIE_{model.name}\n\n#endif  // {guard}\n",
     ]
     return "".join(parts)
 
 
-def _blas(model: Model) -> str:
+def _blas(model: Header) -> str:
     if not model.routines:
         return ""
     declared = "".join(_DECLARED.get(name, "") for name in model.routines)
@@ -125,12 +129,25 @@ def _session(model: Model) -> str:
     """The session, and the function that does the work."""
     if not model.output_names:
         raise RuntimeError("TMVA-SOFIE: output size=0 are not supported")
-    signature = _signature(model)
     head = "struct Session;\n" if model.use_session else ""
     start = "struct Session {\n" if model.use_session else ""
+    end = f"}};   // end of Session\n\n{_input_dims(model)}" if model.use_session else ""
+    return f"{head}{_signature(model)};\n{start}{_members(model)}{end}{_inference(model)}"
+
+
+def component(model: Model) -> str:
+    """The inside of a session that is a part of a graph network's, ``doInfer`` and all."""
+    return f"{_members(model)}{_inference(model)}"
+
+
+def _inference(model: Model) -> str:
+    return f"{_signature(model)} {{\n\n{_work(model)}\n}}\n"
+
+
+def _members(model: Model) -> str:
+    """The tensors a session has, what makes it and the ``infer`` a program calls."""
     placed = _placed(model)
     parts = [
-        f"{head}{signature};\n{start}",
         _initialized(model),
         _pool(model),
         placed,
@@ -138,8 +155,6 @@ def _session(model: Model) -> str:
         _sizes(model),
         _constructor(model) if model.use_session else "",
         _infer(model),
-        f"}};   // end of Session\n\n{_input_dims(model)}" if model.use_session else "",
-        f"{signature} {{\n\n{_work(model)}\n}}\n",
     ]
     return "".join(parts)
 
@@ -393,17 +408,20 @@ def _input_dims(model: Model) -> str:
     )
 
 
+def _aliases(model: Model, code: str) -> list[str]:
+    """The names ``doInfer`` gives the session's tensors, unless it is in the session itself."""
+    if not model.use_session or model.place is not None:
+        return []
+    passed = {f"tensor_{name}" for name in (*model.input_names, *model.output_names)}
+    used = set(re.findall(r"(?<!\w)tensor_\w*", code, re.ASCII)) - passed
+    return [*(f"    auto &{name} = session.{name};\n" for name in sorted(used)), "\n"]
+
+
 def _work(model: Model) -> str:
     """What ``doInfer`` does: the session's tensors by their names, and then each operator."""
     code = "".join(one.code(str(at)) for at, one in enumerate(model.operators))
     code = code.replace("this->", "session.")
-    lines = []
-    if model.use_session:
-        passed = {f"tensor_{name}" for name in (*model.input_names, *model.output_names)}
-        used = set(re.findall(r"(?<!\w)tensor_\w*", code, re.ASCII)) - passed
-        lines = [f"    auto &{name} = session.{name};\n" for name in sorted(used)]
-        lines.append("\n")
-    lines.append(code)
+    lines = [*_aliases(model, code), code]
     for name in model.output_names:
         if name in model.dynamic:
             lines += [f"   {one}_output = {one};\n" for one in _names(model, model.dims(name))]

@@ -45,6 +45,7 @@ def _reading_text(model: Model) -> str:
         '      throw std::runtime_error("tmva-sofie failed to open file " + filename + '
         '" for input weights");\n',
         "   }\n",
+        "" if model.place is None else f"   f.seekg({model.place});\n",
         "   using TMVA::Experimental::SOFIE::ReadTensorFromStream;\n",
     ]
     for name, held in weights(model):

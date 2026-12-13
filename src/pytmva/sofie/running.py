@@ -6,7 +6,7 @@ view of them here, so each function writes into the array it is given.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from math import prod
 from typing import Any, Protocol
@@ -14,8 +14,8 @@ from typing import Any, Protocol
 import numpy as np
 
 __all__ = [
-    "Functor", "SingleDim", "TensorDims", "copy", "fill", "gemm_call", "make_dims",
-    "read_tensor", "relu",
+    "Functor", "MemoryPlan", "SingleDim", "TensorDims", "TensorLife", "copy", "fill",
+    "gemm_call", "make_dims", "organize_memory", "read_tensor", "relu",
 ]  # fmt: skip
 
 
@@ -80,6 +80,66 @@ def read_tensor(stream: _Reading, target: Any, name: str, size: int) -> None:
     if stream.fail():
         raise RuntimeError(f"TMVA-SOFIE failed to read the values for tensor {name}")
     target[:count] = np.array([float(one) for one in words], dtype=np.float32)
+
+
+@dataclass
+class TensorLife:
+    """``TensorLifeInfo``: the operators a tensor lives from and to, and its size in bytes."""
+
+    begin: int = 0
+    end: int = 0
+    size: int = 0
+
+
+@dataclass
+class MemoryPlan:
+    """``MemoryResult``: how many bytes tensors share, and where in them each begins."""
+
+    total_bytes: int = 0
+    offsets: list[int] = field(default_factory=list)
+
+
+def organize_memory(lives: Iterable[TensorLife]) -> MemoryPlan:
+    """``OrganizeMemory``: a place for each tensor that no other has while it lives.
+
+    A tensor goes to the smallest free run that can hold it, the first of them if several are as
+    small, and to the end of the block if none can.
+    """
+    lives = list(lives)
+    if any(one.end <= one.begin for one in lives):
+        raise RuntimeError("Each tensor must have end > begin.")
+    plan = MemoryPlan(0, [0] * len(lives))
+    free: dict[int, int] = {}
+    ends = [(one.end, 0, at) for at, one in enumerate(lives)]
+    for _, starting, at in sorted(ends + [(one.begin, 1, at) for at, one in enumerate(lives)]):
+        if starting:
+            plan.offsets[at] = _taken(plan, free, int(lives[at].size))
+        else:
+            free[plan.offsets[at]] = int(lives[at].size)
+            _join(free)
+    return plan
+
+
+def _taken(plan: MemoryPlan, free: dict[int, int], need: int) -> int:
+    fitting = [(size, at) for at, size in free.items() if size >= need]
+    if not fitting:
+        plan.total_bytes += need
+        return plan.total_bytes - need
+    size, at = min(fitting)
+    del free[at]
+    if size > need:
+        free[at + need] = size - need
+    return at
+
+
+def _join(free: dict[int, int]) -> None:
+    """Make one of the free runs that touch."""
+    last = None
+    for at in sorted(free):
+        if last is not None and last + free[last] == at:
+            free[last] += free.pop(at)
+        else:
+            last = at
 
 
 class SingleDim:
