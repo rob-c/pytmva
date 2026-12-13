@@ -128,20 +128,27 @@ def _as_read(numbers: Any) -> Any:
     return np.where(np.logical_and.accumulate(np.isfinite(single)), single, 0.0)
 
 
+def _layers(node: Any) -> list[Any]:
+    """The layers a weight file lists, within its ``Layout`` or beside the options."""
+    layout = node.find("Layout")
+    return children(node if layout is None else layout, "Layer")
+
+
+def _inverse_hessian(node: Any) -> Any:
+    """The inverse Hessian a weight file keeps for a network's uncertainties, if it does."""
+    inverse = node.find("InverseHessian")
+    return None if inverse is None else np.array([floats(r) for r in children(inverse, "Row")])
+
+
 def from_xml(
     node: Any, activation: str | Any, output: str, combined: str = "sum"
 ) -> tuple[Perceptron, Any]:
     """``ReadWeightsFromXML``: the network, its weights read as floats, and the inverse Hessian."""
-    layout = node.find("Layout")
-    layers = children(node if layout is None else layout, "Layer")
+    layers = _layers(node)
     counts = [int(layer.get("NNeurons") or 0) for layer in layers]
+    sizes = [count - 1 for count in counts[:-1]] + counts[-1:]
     function = ACTIVATIONS[activation] if isinstance(activation, str) else activation
-    made = Perceptron(
-        [count - 1 for count in counts[:-1]] + counts[-1:], function, ACTIVATIONS[output], combined
-    )
+    made = Perceptron(sizes, function, ACTIVATIONS[output], combined)
     neurons = [floats(item) for layer in layers[:-1] for item in children(layer, "Neuron")]
     made.weights[:] = np.concatenate([_as_read(neuron) for neuron in neurons])
-    inverse = node.find("InverseHessian")
-    if inverse is None:
-        return made, None
-    return made, np.array([floats(row) for row in children(inverse, "Row")])
+    return made, _inverse_hessian(node)

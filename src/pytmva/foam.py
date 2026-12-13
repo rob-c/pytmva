@@ -110,10 +110,10 @@ class Foam(Cells):
         self.max_depth = int(options["MaxDepth"])
         self.random = TRandom3(SEED)
         self.log = Logger(name)
-        #: The class or the target the foam is of, the variables' expressions and the fraction of
-        #: their ranges the boxes are, which are written with it.
+        #: The class or the target the foam is of and the variables' expressions, which are
+        #: written with it.
         self.number, self.variables = 0, [""] * self.dim
-        self.fraction, self.original_weights = 1.0 / 15.0, False
+        self.original_weights = False
         #: The cell explored last: where its points were in it, and the weight of each.
         self.explored: tuple[Any, Any] = np.zeros((0, self.dim)), np.zeros(0)
 

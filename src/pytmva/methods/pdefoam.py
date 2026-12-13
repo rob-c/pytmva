@@ -92,7 +92,6 @@ class MethodPDEFoam(Method):
         foam = Foam(name, self.xmin, self.xmax, density, self.option_values)
         foam.log, foam.number = self.log, number_
         foam.variables = [info.expression for info in self.dsi.variables]
-        foam.fraction = float(self.opt("VolFrac"))
         foam.original_weights = bool(self.opt("FillFoamWithOrigWeights"))
         self.log.info(say)
         foam.grow()
