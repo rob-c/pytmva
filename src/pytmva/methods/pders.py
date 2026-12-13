@@ -16,6 +16,7 @@ from __future__ import annotations
 from typing import Any, ClassVar
 
 import numpy as np
+from pymaths.contraction import fmuladd, fmuladdf
 
 from ..dataset import Events
 from ..method import CLASSIFICATION, REGRESSION, Method
@@ -37,9 +38,15 @@ def _scaled(lower: Any, upper: Any, factor: Any) -> tuple[Any, Any]:
     """``Volume::ScaleInterval``: each side scaled about the centre by ``factor``."""
     factor = np.asarray(factor, dtype=np.float64)[:, None]
     return (
-        0.5 * (lower * (1.0 + factor) + upper * (1.0 - factor)),
-        0.5 * (lower * (1.0 - factor) + upper * (1.0 + factor)),
+        0.5 * fmuladd(lower, 1.0 + factor, upper * (1.0 - factor)),
+        0.5 * fmuladd(lower, 1.0 - factor, upper * (1.0 + factor)),
     )
+
+
+def _each_fused(slope: Any, missing: Any, scale: Any) -> Any:
+    """``slope * missing + scale`` of floats, rounded as the machine's compiler rounds each."""
+    rows = zip(slope.tolist(), missing.tolist(), scale.tolist(), strict=True)
+    return np.array([fmuladdf(*row) for row in rows], dtype=f32)
 
 
 class MethodPDERS(Method):
@@ -148,9 +155,10 @@ class MethodPDERS(Method):
             n_new[a] = self._count(*_scaled(lower[a], upper[a], scale[a]))
             moved, stepped = (n_new[a] > 1) & (n_new[a] - n_old[a] != 0), scale_n[a] - f32(1.0)
             with np.errstate(divide="ignore", invalid="ignore"):
-                secant = stepped / (n_new[a] - n_old[a]) * (expected - n_new[a])
+                slope = stepped / (n_new[a] - n_old[a])
+                secant = _each_fused(slope, expected - n_new[a], scale[a])
             fallback = (scale[a].astype(np.float64) - 0.01).astype(f32)
-            step = np.where(stepped != 0, scale[a] + secant, fallback)
+            step = np.where(stepped != 0, secant, fallback)
             scale[a] = np.where(moved, step, scale[a] + f32(0.5))
             scale_n[a] = scale[a]
             better = (np.abs(n_new[a] - expected) < np.abs(best[a] - expected)) & (

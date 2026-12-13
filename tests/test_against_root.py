@@ -17,7 +17,15 @@ from pymaths import contraction
 
 from pytmva import Reader, Types
 from pytmva.log import TMVAError
-from trees import VARIABLES, counting_loader, multiclass_loader, regression_loader, trained
+from trees import (
+    VARIABLES,
+    counting_loader,
+    loader,
+    multiclass_loader,
+    negative_loader,
+    regression_loader,
+    trained,
+)
 
 CLASSIFIERS = [
     (
@@ -164,6 +172,7 @@ REGRESSIONS = [
     ),
     ("KNN", "nkNN=10", [26.1686821, 7.45372152, 5.85455179, 8.90099621]),
     ("KNN", "nkNN=5:!UseWeight", [25.1307049, 6.06009722, 3.84088135, 9.29113293]),
+    ("PDERS", "NEventsMin=10:NEventsMax=20", [24.8423691, 11.1285925, 8.05408096, 10.1682329]),
     ("LD", "", [13.4598627, -0.655953944, -11.242815, -21.8296776]),
     ("LD", "VarTransform=N", [13.4598598, -0.655953944, -11.2428131, -21.8296719]),
 ]
@@ -230,6 +239,31 @@ def test_a_classifier_answers_what_roots_does(kind, options, expected):
 @pytest.mark.parametrize(("options", "expected"), TIED)
 def test_of_events_equally_near_those_roots_tree_meets_first_are_taken(options, expected):
     trained(Types.kKNN, options, counting_loader())
+    assert answers("EvaluateMVA", VARIABLES) == pytest.approx(expected, rel=1e-12)
+
+
+@pytest.mark.parametrize(
+    ("data", "options", "expected"),
+    [
+        (
+            loader,
+            "",
+            [0.5633988676960241, 0.5747902575316357, 0.6268823743997343, 0.674603350439926],
+        ),
+        (
+            negative_loader,
+            "NEventsMin=20:NEventsMax=40",
+            [0.5998936889221725, 0.8158826779996241, 0.8580425119634452, 0.8632152086096286],
+        ),
+        (
+            counting_loader,
+            "NEventsMin=10:NEventsMax=20",
+            [0.5741051097400262, 0.8437959940097643, 0.7500323834841124, 1.0],
+        ),
+    ],
+)
+def test_a_box_grows_to_the_edge_roots_does_and_holds_the_same_events(data, options, expected):
+    trained(Types.kPDERS, options, data())
     assert answers("EvaluateMVA", VARIABLES) == pytest.approx(expected, rel=1e-12)
 
 
