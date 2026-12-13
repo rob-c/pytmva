@@ -187,9 +187,7 @@ class MethodBDT(Method):
                 "Sorry, the option of nCuts<0 using a more elaborate node splitting algorithm "
             )
             self.log.warning("is not implemented for regression analysis ! ")
-            self.log.warning(
-                "--> I switch do default nCuts = 20 and use standard node splitting"
-            )
+            self.log.warning("--> I switch do default nCuts = 20 and use standard node splitting")
         if self.opt("UseRandomisedTrees"):
             self.log.info(" Randomised trees use no pruning")
         super().booked()
@@ -352,12 +350,15 @@ class MethodBDT(Method):
             high, title = 1.0, "Boost event weights distribution"
         weights = hists.book(f"{name}_BoostWeight", f"{title};boost weight", 100, 0.0, high)
         weights.fill(np.asarray(forest.factors, dtype=np.float64))
+        return [weights, *self._by_tree(ntrees)]
+
+    def _by_tree(self, ntrees: int) -> list[Any]:
+        """The weight, the error and the sizes of each tree, a bin a tree."""
+        name, forest = self.dsi.name, self.forest
         sizes = [len(tree.var) for tree in forest.trees]
         boosted = [entry for entry in forest.monitored if entry != (0.0, 0.0)]
-        shown = [
-            1.0 / weight if self.analysis == REGRESSION else weight for weight, _ in boosted
-        ]
-        made = [weights]
+        shown = [1.0 / weight if self.analysis == REGRESSION else weight for weight, _ in boosted]
+        made = []
         for stem, what, label, values, kind in (
             ("BoostWeightVsTree", "Boost weights vs tree", "boost weight", shown, "F"),
             (

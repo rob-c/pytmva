@@ -143,7 +143,8 @@ def spline1(xs: Any, ys: Any, x: Any) -> Any:
     i = _bin_of(xs, x)
     up = ((x > xs[i]) & (i != n - 1)) | (i == 0)
     other = np.where(up, i + 1, i - 1)
-    return ys[i] + (x - xs[i]) * (ys[i] - ys[other]) / (xs[i] - xs[other])
+    with np.errstate(divide="ignore", invalid="ignore"):  # two points above one another
+        return ys[i] + (x - xs[i]) * (ys[i] - ys[other]) / (xs[i] - xs[other])
 
 
 def interpolate(

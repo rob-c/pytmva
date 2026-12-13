@@ -14,6 +14,7 @@ from __future__ import annotations
 import importlib
 import importlib.util
 import runpy
+import sys
 from collections.abc import Callable
 from typing import Any
 
@@ -26,6 +27,7 @@ __all__ = [
     "loader",
     "module",
     "predictions",
+    "running_script",
     "save",
     "schedule",
     "user_code",
@@ -49,6 +51,11 @@ def user_code(path: str) -> dict[str, Any]:
     so what it does at the top level - build and save the model - happens here too.
     """
     return runpy.run_path(path, run_name="__main__")
+
+
+def running_script() -> dict[str, Any]:
+    """The names of the script that is running: a tutorial trains the model it made itself."""
+    return dict(vars(sys.modules["__main__"]))
 
 
 def load(torch: Any, path: str) -> Any:

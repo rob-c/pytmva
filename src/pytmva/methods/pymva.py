@@ -269,12 +269,20 @@ class MethodPyTorch(_PyModel):
         return self._custom
 
     def _user_code(self) -> dict[str, Any]:
-        """The names the user's file defines, run as ROOT runs it."""
+        """The names the user's file defines, run as ROOT runs it.
+
+        Without a file they are the running script's own, which is where ROOT's method looks:
+        it works on the names of ``__main__``.
+        """
         path = str(self.opt("UserCode"))
         if not path:
+            running = torchscript.running_script()
+            if "load_model_custom_objects" in running:
+                return running
             raise self.log.refuse(
                 "The PyTorch method needs the Python file that builds and trains its model: "
-                "name it with the option UserCode=<file>, as ROOT's own PyMVA examples do"
+                "name it with the option UserCode=<file>, as ROOT's own PyMVA examples do, or "
+                "set load_model_custom_objects in the script that is running"
             )
         if not os.path.exists(path):
             raise self.log.refuse(

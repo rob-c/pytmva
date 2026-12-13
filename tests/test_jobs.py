@@ -9,6 +9,7 @@ from pymaths import contraction
 from pytmva import Factory, Types, errfunc, floats, hists, libcxxsort
 from pytmva.boosting import RegressionLoss
 from pytmva.envelope import Classification
+from pytmva.experimental import Compute, RReader
 from pytmva.genetic import GeneticPopulation, Interval
 from pytmva.growing import Plan, Sample, grow
 from pytmva.log import Logger, TMVAError
@@ -127,6 +128,24 @@ def test_a_regression_by_support_vectors_follows_its_target():
     answers = np.ravel(method.mva(train))
     assert np.corrcoef(answers, train.targets[:, 0])[0, 1] > 0.9
     assert "<SupportVector " in written("weights.xml")
+
+
+def test_support_vectors_of_variables_left_as_they_are_are_written_with_their_ranges():
+    method = trained(Types.kSVM, "Gamma=0.25:MaxIter=2:VarTransform=None")
+    assert method.handler.stats is None
+    lowest = min(info.minimum for info in method.dsi.variables[:1])
+    assert f'<Minima Var0="{lowest:.16e}"' in written("weights.xml")
+
+
+def test_a_column_function_answers_numbers_and_a_batch_a_vector_for_each_entry():
+    method = trained(Types.kFisher, "Fisher")
+    train = method.loader.dataset().train
+    read = RReader("ds/weights/job_M.weights.xml")
+    function = Compute[2, "float"](read)
+    columns = [train.values[:5, at] for at in range(len(read.names))]
+    plain, rows = function(*columns), function.batched(*columns)
+    assert plain.dtype == np.float32 and [row.tolist() for row in rows] == [[one] for one in plain]
+    assert plain == pytest.approx(np.ravel(method.mva(train))[:5], rel=1e-6)
 
 
 @pytest.mark.parametrize("fuses", [True, False])

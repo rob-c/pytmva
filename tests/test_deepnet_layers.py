@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from functools import reduce
 from typing import Any
 
 import numpy as np
@@ -54,9 +55,7 @@ def test_a_layers_gradients_are_the_slopes_of_its_output(monkeypatch, layout, sh
         layer.initialise(lambda rows, columns: 0.5 * rng.normal(size=(rows, columns)))
     x = rng.normal(size=(6, size))
     along = rng.normal(size=forward(net, x).shape)
-    gradient = along
-    for layer in reversed(net):
-        gradient = layer.backward(gradient)
+    gradient = reduce(lambda found, layer: layer.backward(found), reversed(net), along)
     learnt = [pair for layer in net for pair in zip(layer.learnt, layer.grads, strict=True)]
 
     def total() -> float:

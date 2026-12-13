@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from .log import VERBOSE
 from .options import Options
 
 __all__ = ["DL_OPTIONS", "print_parsed"]
@@ -74,19 +75,24 @@ DL_OPTIONS = (
 
 
 def _block(log: Any, text: str, given: list[str], rest: list[str]) -> None:
-    log.info("Parsing option string: ")
-    log.info(f'... "{text}"')
-    log.info("The following options are set:")
-    log.info("- By User:")
+    """One listing, of the kind a method books only when it is asked to be verbose."""
+    log.verbose("Parsing option string: ")
+    log.verbose(f'... "{text}"')
+    log.verbose("The following options are set:")
+    log.verbose("- By User:")
     for line in given or ["    <none>"]:
-        log.info(line)
-    log.info("- Default:")
+        log.verbose(line)
+    log.verbose("- Default:")
     for line in rest:
-        log.info(line)
+        log.verbose(line)
 
 
 def print_parsed(log: Any, text: str, declared: tuple[tuple[str, str, str], ...]) -> None:
-    """Both of ``ParseOptions``' listings of ``text`` against the ``declared`` options."""
+    """Both of ``ParseOptions``' listings of ``text`` against the ``declared`` options.
+
+    The method's log prints what is verbose from here on, as ``SetMinType(kVERBOSE)`` has it.
+    """
+    log.minimum = VERBOSE
     _block(log, text, [], ['    Boost_num: "0" [Number of times the classifier will be boosted]'])
     options = Options(text)
     given, rest = [], []

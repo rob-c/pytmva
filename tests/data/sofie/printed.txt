@@ -1,0 +1,247 @@
+Model requires following inputs:
+Fully Specified Tensor name: input1	type: float	shape: [4,10]
+
+Model initialized the following tensors:
+Tensor name: "10bias"	type: float	shape: [3]
+Tensor name: "8bias"	type: float	shape: [7]
+Tensor name: "6weight"	type: float	shape: [50,50]
+Tensor name: "2weight"	type: float	shape: [50,50]
+Tensor name: "4bias"	type: float	shape: [50]
+Tensor name: "2bias"	type: float	shape: [50]
+Tensor name: "4weight"	type: float	shape: [50,50]
+Tensor name: "0bias"	type: float	shape: [50]
+Tensor name: "10weight"	type: float	shape: [3,7]
+Tensor name: "8weight"	type: float	shape: [7,50]
+Tensor name: "6bias"	type: float	shape: [50]
+Tensor name: "0weight"	type: float	shape: [50,10]
+
+Model specify the following intermediate tensors:
+
+Model specify the following dynamic tensors:
+
+Model specify the following output tensors:
+Tensor name: "39"	with shape not yet defined
+
+Summary of model Linear_16
+0  GemmIfEE  :  input1  0weight  0bias   ----> 21  
+1  ReluIfEE  :  21   ----> 22  
+2  GemmIfEE  :  22  2weight  2bias   ----> 23  
+3  ReluIfEE  :  23   ----> 24  
+4  GemmIfEE  :  24  4weight  4bias   ----> 25  
+5  ReluIfEE  :  25   ----> 26  
+6  GemmIfEE  :  26  6weight  6bias   ----> 27  
+7  ReluIfEE  :  27   ----> 28  
+8  GemmIfEE  :  28  8weight  8bias   ----> 29  
+9  ReluIfEE  :  29   ----> 30  
+10  GemmIfEE  :  30  10weight  10bias   ----> 39  
+Model requires following inputs:
+Fully Specified Tensor name: input1	type: float	shape: [4,10]
+
+Model initialized the following tensors:
+Tensor name: "10bias"	type: float	shape: [3]
+Tensor name: "8bias"	type: float	shape: [7]
+Tensor name: "6weight"	type: float	shape: [50,50]
+Tensor name: "2weight"	type: float	shape: [50,50]
+Tensor name: "4bias"	type: float	shape: [50]
+Tensor name: "2bias"	type: float	shape: [50]
+Tensor name: "4weight"	type: float	shape: [50,50]
+Tensor name: "0bias"	type: float	shape: [50]
+Tensor name: "10weight"	type: float	shape: [3,7]
+Tensor name: "8weight"	type: float	shape: [7,50]
+Tensor name: "6bias"	type: float	shape: [50]
+Tensor name: "0weight"	type: float	shape: [50,10]
+
+Model specify the following intermediate tensors:
+Tensor name: "29"	type: float	shape: [4,7]
+Tensor name: "28"	type: float	shape: [4,50]
+Tensor name: "27"	type: float	shape: [4,50]
+Tensor name: "26"	type: float	shape: [4,50]
+Tensor name: "30"	type: float	shape: [4,7]
+Tensor name: "23"	type: float	shape: [4,50]
+Tensor name: "25"	type: float	shape: [4,50]
+Tensor name: "24"	type: float	shape: [4,50]
+Tensor name: "22"	type: float	shape: [4,50]
+Tensor name: "39"	type: float	shape: [4,3]
+Tensor name: "21"	type: float	shape: [4,50]
+
+Model specify the following dynamic tensors:
+
+Model specify the following output tensors:
+Tensor name: "39"	with shape: { 4 , 3 }
+
+Summary of model Linear_16
+0  GemmIfEE  :  input1  0weight  0bias   ----> 21  
+1  ReluIfEE  :  21   ----> 22  
+2  GemmIfEE  :  22  2weight  2bias   ----> 23  
+3  ReluIfEE  :  23   ----> 24  
+4  GemmIfEE  :  24  4weight  4bias   ----> 25  
+5  ReluIfEE  :  25   ----> 26  
+6  GemmIfEE  :  26  6weight  6bias   ----> 27  
+7  ReluIfEE  :  27   ----> 28  
+8  GemmIfEE  :  28  8weight  8bias   ----> 29  
+9  ReluIfEE  :  29   ----> 30  
+10  GemmIfEE  :  30  10weight  10bias   ----> 39  
+Tensor name: 0weight	type: float	shape: [50,10]
+data: [
+-1.66667 ,0.666667 ,-0.666667 ,1.66667 ,0.333333, ...]
+Tensor name: 0weight	type: float	shape: [50,10]
+data: [
+-1.66667 ,0.666667 ,-0.666667 ,1.66667 ,0.333333 ,-1 ,1.33333 ,0 ,-1.33333 ,1 ,-0.333333 ,-1.66667 ,0.666667 ,-0.666667 ,1.66667 ,0.333333 ,-1 ,1.33333 ,0 ,-1.33333 ,1 ,-0.333333 ,-1.66667 ,0.666667 ,-0.666667 ,1.66667 ,0.333333 ,-1 ,1.33333 ,0 ,-1.33333 ,1 ,-0.333333 ,-1.66667 ,0.666667 ,-0.666667 ,1.66667 ,0.333333 ,-1 ,1.33333 ,0 ,-1.33333 ,1 ,-0.333333 ,-1.66667 ,0.666667 ,-0.666667 ,1.66667 ,0.333333 ,-1 ,1.33333 ,0 ,-1.33333 ,1 ,-0.333333 ,-1.66667 ,0.666667 ,-0.666667 ,1.66667 ,0.333333 ,-1 ,1.33333 ,0 ,-1.33333 ,1 ,-0.333333 ,-1.66667 ,0.666667 ,-0.666667 ,1.66667 ,0.333333 ,-1 ,1.33333 ,0 ,-1.33333 ,1 ,-0.333333 ,-1.66667 ,0.666667 ,-0.666667 ,1.66667 ,0.333333 ,-1 ,1.33333 ,0 ,-1.33333 ,1 ,-0.333333 ,-1.66667 ,0.666667 ,-0.666667 ,1.66667 ,0.333333 ,-1 ,1.33333 ,0 ,-1.33333 ,1 ,-0.333333 ,-1.66667 ,0.666667 ,-0.666667 ,1.66667 ,0.333333 ,-1 ,1.33333 ,0 ,-1.33333 ,1 ,-0.333333 ,-1.66667 ,0.666667 ,-0.666667 ,1.66667 ,0.333333 ,-1 ,1.33333 ,0 ,-1.33333 ,1 ,-0.333333 ,-1.66667 ,0.666667 ,-0.666667 ,1.66667 ,0.333333 ,-1 ,1.33333 ,0 ,-1.33333 ,1 ,-0.333333 ,-1.66667 ,0.666667 ,-0.666667 ,1.66667 ,0.333333 ,-1 ,1.33333 ,0 ,-1.33333 ,1 ,-0.333333 ,-1.66667 ,0.666667 ,-0.666667 ,1.66667 ,0.333333 ,-1 ,1.33333 ,0 ,-1.33333 ,1 ,-0.333333 ,-1.66667 ,0.666667 ,-0.666667 ,1.66667 ,0.333333 ,-1 ,1.33333 ,0 ,-1.33333 ,1 ,-0.333333 ,-1.66667 ,0.666667 ,-0.666667 ,1.66667 ,0.333333 ,-1 ,1.33333 ,0 ,-1.33333 ,1 ,-0.333333 ,-1.66667 ,0.666667 ,-0.666667 ,1.66667 ,0.333333 ,-1 ,1.33333 ,0 ,-1.33333 ,1 ,-0.333333 ,-1.66667 ,0.666667 ,-0.666667 ,1.66667 ,0.333333 ,-1 ,1.33333 ,0 ,-1.33333 ,1 ,-0.333333 ,-1.66667 ,0.666667 ,-0.666667 ,1.66667 ,0.333333 ,-1 ,1.33333 ,0 ,-1.33333 ,1 ,-0.333333 ,-1.66667 ,0.666667 ,-0.666667 ,1.66667 ,0.333333 ,-1 ,1.33333 ,0 ,-1.33333 ,1 ,-0.333333 ,-1.66667 ,0.666667 ,-0.666667 ,1.66667 ,0.333333 ,-1 ,1.33333 ,0 ,-1.33333 ,1 ,-0.333333 ,-1.66667 ,0.666667 ,-0.666667 ,1.66667 ,0.333333 ,-1 ,1.33333 ,0 ,-1.33333 ,1 ,-0.333333 ,-1.66667 ,0.666667 ,-0.666667 ,1.66667 ,0.333333 ,-1 ,1.33333 ,0 ,-1.33333 ,1 ,-0.333333 ,-1.66667 ,0.666667 ,-0.666667 ,1.66667 ,0.333333 ,-1 ,1.33333 ,0 ,-1.33333 ,1 ,-0.333333 ,-1.66667 ,0.666667 ,-0.666667 ,1.66667 ,0.333333 ,-1 ,1.33333 ,0 ,-1.33333 ,1 ,-0.333333 ,-1.66667 ,0.666667 ,-0.666667 ,1.66667 ,0.333333 ,-1 ,1.33333 ,0 ,-1.33333 ,1 ,-0.333333 ,-1.66667 ,0.666667 ,-0.666667 ,1.66667 ,0.333333 ,-1 ,1.33333 ,0 ,-1.33333 ,1 ,-0.333333 ,-1.66667 ,0.666667 ,-0.666667 ,1.66667 ,0.333333 ,-1 ,1.33333 ,0 ,-1.33333 ,1 ,-0.333333 ,-1.66667 ,0.666667 ,-0.666667 ,1.66667 ,0.333333 ,-1 ,1.33333 ,0 ,-1.33333 ,1 ,-0.333333 ,-1.66667 ,0.666667 ,-0.666667 ,1.66667 ,0.333333 ,-1 ,1.33333 ,0 ,-1.33333 ,1 ,-0.333333 ,-1.66667 ,0.666667 ,-0.666667 ,1.66667 ,0.333333 ,-1 ,1.33333 ,0 ,-1.33333 ,1 ,-0.333333 ,-1.66667 ,0.666667 ,-0.666667 ,1.66667 ,0.333333 ,-1 ,1.33333 ,0 ,-1.33333 ,1 ,-0.333333 ,-1.66667 ,0.666667 ,-0.666667 ,1.66667 ,0.333333 ,-1 ,1.33333 ,0 ,-1.33333 ,1 ,-0.333333 ,-1.66667 ,0.666667 ,-0.666667 ,1.66667 ,0.333333 ,-1 ,1.33333 ,0 ,-1.33333 ,1 ,-0.333333 ,-1.66667 ,0.666667 ,-0.666667 ,1.66667 ,0.333333 ,-1 ,1.33333 ,0 ,-1.33333 ,1 ,-0.333333 ,-1.66667 ,0.666667 ,-0.666667 ,1.66667 ,0.333333 ,-1 ,1.33333 ,0 ,-1.33333 ,1 ,-0.333333 ,-1.66667 ,0.666667 ,-0.666667 ,1.66667 ,0.333333 ,-1 ,1.33333 ,0 ,-1.33333 ,1 ,-0.333333 ,-1.66667 ,0.666667 ,-0.666667 ,1.66667 ,0.333333 ,-1 ,1.33333 ,0 ,-1.33333 ,1 ,-0.333333 ,-1.66667 ,0.666667 ,-0.666667 ,1.66667 ,0.333333 ,-1 ,1.33333 ,0 ,-1.33333 ,1 ,-0.333333 ,-1.66667 ,0.666667 ,-0.666667 ,1.66667 ,0.333333 ,-1 ,1.33333 ,0 ,-1.33333 ,1 ,-0.333333 ,-1.66667 ,0.666667 ,-0.666667 ,1.66667 ,0.333333 ,-1 ,1.33333 ,0 ,-1.33333 ,1 ,-0.333333 ,-1.66667 ,0.666667 ,-0.666667 ,1.66667 ,0.333333 ,-1 ,1.33333 ,0 ,-1.33333 ,1 ,-0.333333 ,-1.66667 ,0.666667 ,-0.666667 ,1.66667 ,0.333333 ,-1 ,1.33333 ,0 ,-1.33333 ,1 ,-0.333333 ,-1.66667 ,0.666667 ,-0.666667 ,1.66667 ,0.333333 ,-1 ,1.33333 ,0 ,-1.33333 ,1 ,-0.333333 ,-1.66667 ,0.666667 ,-0.666667 ,1.66667 ,0.333333 ,-1 ,1.33333 ,0 ,-1.33333 ,1 ,-0.333333 ,-1.66667 ,0.666667 ,-0.666667 ,1.66667 ,0.333333]
+Tensor no not found in model's initialized tensor list
+Model requires following inputs:
+Fully Specified Tensor name: input_1	type: float	shape: [2,4]
+
+Model initialized the following tensors:
+Tensor name: "dense_3bias0"	type: float	shape: [2]
+Tensor name: "dense_3kernel0"	type: float	shape: [8,2]
+Tensor name: "dense_2bias0"	type: float	shape: [8]
+Tensor name: "dense_2kernel0"	type: float	shape: [16,8]
+Tensor name: "densekernel0"	type: float	shape: [4,32]
+Tensor name: "dense_1bias0"	type: float	shape: [16]
+Tensor name: "dense_1kernel0"	type: float	shape: [32,16]
+Tensor name: "densebias0"	type: float	shape: [32]
+
+Model specify the following intermediate tensors:
+
+Model specify the following dynamic tensors:
+
+Model specify the following output tensors:
+Tensor name: "softmaxSoftmax0"	with shape not yet defined
+
+Summary of model KerasModel
+0  GemmIfEE  :  input_1  densekernel0  densebias0   ----> denseBiasAdd0  
+1  ReluIfEE  :  denseBiasAdd0   ----> activationRelu0  
+2  GemmIfEE  :  activationRelu0  dense_1kernel0  dense_1bias0   ----> dense_1Dense  
+3  ReluIfEE  :  dense_1Dense   ----> dense_1Relu0  
+4  GemmIfEE  :  dense_1Relu0  dense_2kernel0  dense_2bias0   ----> dense_2Dense  
+5  ReluIfEE  :  dense_2Dense   ----> dense_2Relu0  
+6  GemmIfEE  :  dense_2Relu0  dense_3kernel0  dense_3bias0   ----> dense_3BiasAdd0  
+7  SoftmaxE  :  dense_3BiasAdd0   ----> softmaxSoftmax0  
+Model requires following inputs:
+Fully Specified Tensor name: input_1	type: float	shape: [2,4]
+
+Model initialized the following tensors:
+Tensor name: "dense_3bias0"	type: float	shape: [2]
+Tensor name: "dense_3kernel0"	type: float	shape: [8,2]
+Tensor name: "dense_2bias0"	type: float	shape: [8]
+Tensor name: "dense_2kernel0"	type: float	shape: [16,8]
+Tensor name: "densekernel0"	type: float	shape: [4,32]
+Tensor name: "dense_1bias0"	type: float	shape: [16]
+Tensor name: "dense_1kernel0"	type: float	shape: [32,16]
+Tensor name: "densebias0"	type: float	shape: [32]
+
+Model specify the following intermediate tensors:
+Tensor name: "dense_3BiasAdd0"	type: float	shape: [2,2]
+Tensor name: "dense_2Relu0"	type: float	shape: [2,8]
+Tensor name: "softmaxSoftmax0"	type: float	shape: [2,2]
+Tensor name: "dense_1Relu0"	type: float	shape: [2,16]
+Tensor name: "denseBiasAdd0"	type: float	shape: [2,32]
+Tensor name: "dense_2Dense"	type: float	shape: [2,8]
+Tensor name: "activationRelu0"	type: float	shape: [2,32]
+Tensor name: "dense_1Dense"	type: float	shape: [2,16]
+
+Model specify the following dynamic tensors:
+
+Model specify the following output tensors:
+Tensor name: "softmaxSoftmax0"	with shape: { 2 , 2 }
+
+Summary of model KerasModel
+0  GemmIfEE  :  input_1  densekernel0  densebias0   ----> denseBiasAdd0  
+1  ReluIfEE  :  denseBiasAdd0   ----> activationRelu0  
+2  GemmIfEE  :  activationRelu0  dense_1kernel0  dense_1bias0   ----> dense_1Dense  
+3  ReluIfEE  :  dense_1Dense   ----> dense_1Relu0  
+4  GemmIfEE  :  dense_1Relu0  dense_2kernel0  dense_2bias0   ----> dense_2Dense  
+5  ReluIfEE  :  dense_2Dense   ----> dense_2Relu0  
+6  GemmIfEE  :  dense_2Relu0  dense_3kernel0  dense_3bias0   ----> dense_3BiasAdd0  
+7  SoftmaxE  :  dense_3BiasAdd0   ----> softmaxSoftmax0  
+Model requires following inputs:
+Parametrised Tensor name: x	type: float	shape: [bs,5]
+
+Model initialized the following tensors:
+Tensor name: "w2"	type: float	shape: [6,5]
+Tensor name: "b2"	type: float	shape: [1]
+Tensor name: "b1"	type: float	shape: [6]
+Tensor name: "w1"	type: float	shape: [5,6]
+
+Model specify the following intermediate tensors:
+
+Model specify the following dynamic tensors:
+
+Model specify the following output tensors:
+Tensor name: "y"	with shape not yet defined
+Tensor name: "h2"	with shape not yet defined
+
+Summary of model Dyn_Model
+0  GemmIfEE  :  x  w1  b1   ----> h1  
+1  ReluIfEE  :  h1   ----> h2  
+2  GemmIfEE  :  h2  w2  b2   ----> h3  
+3  SigmoidIfEE  :  h3   ----> h4  
+4  SoftmaxE  :  h4   ----> y  
+Model requires following inputs:
+Parametrised Tensor name: x	type: float	shape: [bs,5]
+
+Model initialized the following tensors:
+Tensor name: "w2"	type: float	shape: [6,5]
+Tensor name: "b2"	type: float	shape: [1]
+Tensor name: "b1"	type: float	shape: [6]
+Tensor name: "w1"	type: float	shape: [5,6]
+
+Model specify the following intermediate tensors:
+
+Model specify the following dynamic tensors:
+Tensor name: "y"	type: float	shape: [bs,5]
+Tensor name: "h4"	type: float	shape: [bs,5]
+Tensor name: "h3"	type: float	shape: [bs,5]
+Tensor name: "h2"	type: float	shape: [bs,6]
+Tensor name: "h1"	type: float	shape: [bs,6]
+
+Model specify the following output tensors:
+Tensor name: "y"	with shape: { bs , 5 }
+Tensor name: "h2"	with shape: { bs , 6 }
+
+Summary of model Dyn_Model
+0  GemmIfEE  :  x  w1  b1   ----> h1  
+1  ReluIfEE  :  h1   ----> h2  
+2  GemmIfEE  :  h2  w2  b2   ----> h3  
+3  SigmoidIfEE  :  h3   ----> h4  
+4  SoftmaxE  :  h4   ----> y  
+Model requires following inputs:
+Fully Specified Tensor name: b	type: float	shape: [1,4,5]
+Fully Specified Tensor name: c	type: float	shape: [3,2,5]
+Fully Specified Tensor name: a	type: float	shape: [3,2,4]
+
+Model initialized the following tensors:
+
+Model specify the following intermediate tensors:
+Tensor name: "q"	type: float	shape: [3,2,5]
+Tensor name: "p"	type: float	shape: [3,2,5]
+
+Model specify the following dynamic tensors:
+
+Model specify the following output tensors:
+Tensor name: "p"	with shape: { 3 , 2 , 5 }
+Tensor name: "q"	with shape: { 3 , 2 , 5 }
+
+Summary of model Stack
+0  GemmIfEE  :  a  b   ----> p  
+1  GemmIfEE  :  a  b  c   ----> q  
+Model requires following inputs:
+Fully Specified Tensor name: x	type: float	shape: [1,3]
+
+Model initialized the following tensors:
+Tensor name: "same"	type: float	shape: [200]
+Tensor name: "k"	type: int64_t	shape: [3] (Constant)
+Tensor name: "shape"	type: int64_t	shape: [3] (Constant)
+Tensor name: "b"	type: float	shape: [1,1]
+Tensor name: "w"	type: float	shape: [3,50]
+
+Model specify the following intermediate tensors:
+Tensor name: "y"	type: float	shape: [1,50]
+
+Model specify the following dynamic tensors:
+
+Model specify the following output tensors:
+Tensor name: "y"	with shape: { 1 , 50 }
+
+Summary of model Small
+0  GemmIfEE  :  x  w  b   ----> y  

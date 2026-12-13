@@ -19,8 +19,8 @@ from pyfit.graph import Graph
 
 from . import hists
 from .dataset import DataSetInfo, Events
-from .evaluation import _rates, norm_hist, roc_integral
-from .pdf import spline1
+from .evaluation import norm_hist, roc_curve, roc_integral
+from .roccurve import Curve
 
 __all__ = [
     "confusion",
@@ -36,10 +36,7 @@ NBINS = 40
 
 def eff_s_for_eff_b(values: Any, signal: Any, weights: Any, level: float) -> float:
     """``ROCCurve::GetEffSForEffB``: the signal efficiency where the background's is ``level``."""
-    sensitivity, specificity = _rates(values, signal, weights)
-    eff_b = (1.0 - specificity)[::-1]
-    eff_s = sensitivity[::-1]
-    return float(spline1(eff_b, eff_s, np.array([level]))[0])
+    return Curve.ordered(values, signal, weights).eff_s_for_eff_b(level)
 
 
 def roc_summary(output: Any, events: Events, cls: int) -> tuple[float, float, float, float]:
@@ -82,7 +79,7 @@ def response_histograms(prefix: str, dsi: DataSetInfo, events: Events, output: A
 
 
 def _graph(name: str, title: str, values: Any, signal: Any, weights: Any) -> Graph:
-    sensitivity, specificity = _rates(values, signal, weights)
+    sensitivity, specificity = roc_curve(values, signal, weights)
     return Graph.new(name, sensitivity, specificity, title=title)
 
 

@@ -77,10 +77,18 @@ class _Compute:
         return self
 
     def __call__(self, model: RReader) -> Any:
-        def compute(*columns: Any) -> Any:
+        def answers(columns: tuple[Any, ...]) -> Any:
             table = np.column_stack([np.asarray(c, dtype=np.float64) for c in columns])
-            return model._answer(table)[:, 0].astype(np.float32)
+            return model._answer(table).astype(np.float32)
 
+        def compute(*columns: Any) -> Any:
+            return answers(columns)[:, 0]
+
+        def rows(*columns: Any) -> Any:
+            """A frame's batch: every answer of each entry, as C++ gives a vector for it."""
+            return list(answers(columns))
+
+        compute.batched = rows  # type: ignore[attr-defined]
         return compute
 
 

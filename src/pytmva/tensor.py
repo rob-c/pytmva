@@ -20,7 +20,7 @@ from typing import Any
 
 import numpy as np
 
-from .tools import CxxVector
+from .tools import CxxVector, Iterator
 
 __all__ = ["AsRTensor", "AsTensor", "MemoryLayout", "RTensor", "tensor_type"]
 
@@ -143,7 +143,28 @@ class RTensor(metaclass=_Template):
         return int(self.array.size)
 
     def GetData(self) -> Any:
-        return self.array
+        """The elements one after another as they are in memory, which ``float*`` points to."""
+        return self.array.ravel(order="K")
+
+    def begin(self) -> Any:
+        """``begin()``: a pointer to the first element, as a vector's iterator is."""
+        return Iterator(self.GetData(), 0)
+
+    def end(self) -> Any:
+        return Iterator(self.GetData(), self.GetSize())
+
+    def Copy(self, layout: Any = MemoryLayout.RowMajor) -> RTensor:
+        """``Copy``: the same elements in memory of the copy's own, row major unless told."""
+        order = "C" if int(layout) == MemoryLayout.RowMajor else "F"
+        return self.wrap(self.array.copy(order=order), MemoryLayout(int(layout)))
+
+    def Resize(self, shape: Any) -> RTensor:
+        """``Resize``: a tensor of another shape with as many of the elements as it has room for,
+        and zero in what they leave - the elements of memory, not the rows."""
+        made = type(self)(shape, self.layout)
+        count = min(made.GetSize(), self.GetSize())
+        made.GetData()[:count] = self.GetData()[:count]
+        return made
 
     def GetMemoryLayout(self) -> MemoryLayout:
         return self.layout

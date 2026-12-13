@@ -193,6 +193,14 @@ class MethodSVM(Method):
             return self.handler.inverse_targets((f + self.bias)[:, None])
         return 1.0 / (1.0 + np.exp(f - self.bias))
 
+    def _ranges(self) -> tuple[Any, Any]:
+        """Each variable's lowest and highest value, as the last transformation left them."""
+        stats = self.handler.stats
+        if stats is not None:
+            return stats[2], stats[3]
+        infos = self.dsi.variables
+        return [info.minimum for info in infos], [info.maximum for info in infos]
+
     def add_weights(self, node: Node) -> None:
         weights = node.add(
             "Weights",
@@ -207,9 +215,8 @@ class MethodSVM(Method):
         for *head, vector in zip(*columns, self.vectors, strict=True):
             row = [*head, *vector]
             weights.add("SupportVector", Rows=1, Columns=len(row)).block(row, 15)
-        infos, stats = self.dsi.variables, self.handler.stats
-        lows = [info.minimum for info in infos] if stats is None else stats[2]
-        highs = [info.maximum for info in infos] if stats is None else stats[3]
+        infos = self.dsi.variables
+        lows, highs = self._ranges()
         for tag, values in (("Maxima", highs), ("Minima", lows)):
             named = {f"Var{i}": number(value) for i, value in enumerate(values[: len(infos)])}
             weights.add(tag, **named)
