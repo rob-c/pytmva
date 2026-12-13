@@ -44,7 +44,8 @@ def activate(name: str, x: Any) -> Any:
     if name == "tanh":
         return np.tanh(x)
     if name == "sigmoid":
-        return 1.0 / (1.0 + np.exp(-x))
+        with np.errstate(over="ignore"):  # far below zero it is zero, over an infinity as in C++
+            return 1.0 / (1.0 + np.exp(-x))
     if name == "relu":
         return np.maximum(x, 0.0)
     if name == "symmrelu":
