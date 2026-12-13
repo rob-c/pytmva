@@ -139,6 +139,8 @@ class Method:
         self.option_values = {
             name: _typed(d, self.options, name) for name, d in self.all_defaults().items()
         }
+        if self.option_values.get("V"):  # which overrides the level, whatever that was set to
+            self.option_values["VerbosityLevel"] = "Verbose"
         self.process_options()
 
     @classmethod

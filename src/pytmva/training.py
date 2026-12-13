@@ -162,12 +162,14 @@ class Training:
         return plots
 
     def _rank_inputs(self, identity: Any) -> None:
-        """``Ranking input variables (method unspecific)``: by separation, or as regressed."""
+        """``Ranking input variables (method unspecific)``: by separation, or as regressed.
+
+        ROOT heads the list even where there is nothing to rank by, as among several classes.
+        """
         rankings = (
             [("Separation", identity.separations)] if identity.separations else identity.rankings
         )
-        if rankings:
-            self.log.info("Ranking input variables (method unspecific)...")
+        self.log.info("Ranking input variables (method unspecific)...")
         for title, entries in rankings:
             print_ranking("IdTransformation", title, entries)
 

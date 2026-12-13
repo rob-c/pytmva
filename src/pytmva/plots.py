@@ -73,7 +73,7 @@ def plot_variables(
     """
     made = VariablePlots()
     values = np.column_stack([events.values, events.targets])
-    infos = _infos(dsi)
+    infos, weights = _infos(dsi), _weights(events)
     booked: dict[tuple[int, int], Histogram] = {}
     for index, (info, extra) in enumerate(infos):
         spec = _range(info, tuple(float(part[index]) for part in stats))
@@ -84,13 +84,18 @@ def plot_variables(
             ytitle = f"dN_{{ }}/^{{ }}{width:.3g} {info.unit}"
             histogram = hists.book(name, f"{info.title};{_unit(title, info.unit)};{ytitle}", *spec)
             mask = events.classes == cls.number
-            histogram.fill(values[mask, index], weight=events.weights[mask])
+            histogram.fill(values[mask, index], weight=weights[mask])
             booked[(cls.number, index)] = histogram
             made.histograms.append(histogram)
     if len(infos) <= MAX_SCATTER:
         made.correlations = _scatters(dsi, events, values, stats, suffix)
     _rank(dsi, booked, made)
     return made
+
+
+def _weights(events: Events) -> Any:
+    """The events' weights as ``PlotVariables`` fills with them: each rounded to a ``Float_t``."""
+    return events.weights.astype(np.float32).astype(np.float64)
 
 
 def _span(low: float, high: float) -> tuple[float, float]:
@@ -109,7 +114,7 @@ def _scatters(
     A pair is of variables or of targets. Those of a variable and a target TMVA books for its
     rankings the other way round, and writes none of.
     """
-    infos, nvar = _infos(dsi), len(dsi.variables)
+    infos, nvar, weights = _infos(dsi), len(dsi.variables), _weights(events)
     made: list[Histogram] = []
     low, high = zip(*(_span(a, b) for a, b in zip(stats[2], stats[3], strict=False)), strict=False)
     for i, (info, _) in enumerate(infos):
@@ -117,7 +122,7 @@ def _scatters(
             other = infos[j][0]
             for cls in dsi.classes:
                 mask = events.classes == cls.number
-                x, y, w = values[mask, i], values[mask, j], events.weights[mask]
+                x, y, w = values[mask, i], values[mask, j], weights[mask]
                 label = f"{other.title} versus {info.title} ({cls.name}){suffix}"
                 scatter = Histogram.book(
                     f"scat_{other.internal}_vs_{info.internal}_{cls.name}{suffix}",

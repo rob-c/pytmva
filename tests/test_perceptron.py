@@ -10,7 +10,7 @@ import pytest
 from pymaths import contraction
 
 from pytmva import Factory, TMVAError, Types, floats, hists
-from pytmva.log import Logger
+from pytmva.log import CONFIG, Logger
 from pytmva.methods.mlp import MethodMLP
 from pytmva.perceptron import Cycles, Perceptron, Sample, Settings, rounding
 from pytmva.perceptron import regulator as regulators
@@ -26,6 +26,7 @@ from trees import VARIABLES, Folder, loader, multiclass_loader, regression_loade
 @pytest.fixture(autouse=True)
 def _here(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(CONFIG, "silent", False)  # as a silent factory before this leaves it not
 
 
 def booked(options: str, sample: object = None, analysis: str = "Classification") -> dict:

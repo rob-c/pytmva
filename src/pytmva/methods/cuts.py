@@ -139,7 +139,7 @@ class MethodCuts(Method):
             lower = block[:, 0::2]
             upper = lower + block[:, 1::2]
             effs, effb = sample.efficiencies(lower, upper)
-            self.table.offer_batch(effs, effb, lower, upper)
+            self.table.offer(effs, effb, lower, upper)
 
     def EstimatorFunction(self, parameters: Any) -> float:
         """``ComputeEstimator``: a box's figure of merit for the genetic algorithm, the box kept."""
@@ -252,7 +252,8 @@ class MethodCuts(Method):
         made = hists.book(
             f"{self.testvar}_effBvsSLocal", f"{self.name} efficiency of B vs S", 100, 0.0, 1.0
         )
-        hists.set_bins(made, np.concatenate(([0.0], self.table.kept, [0.0])), entries=100)
+        contents = np.concatenate(([0.0], self.table.kept, [0.0]))
+        hists.set_bins(made, contents, entries=self.table.entries)
         output.write(directory, made)
 
     def add_weights(self, node: Node) -> None:
@@ -304,11 +305,15 @@ class MethodCuts(Method):
     def _table_efficiencies(self, sample: Sample) -> tuple[Any, Any]:
         return sample.efficiencies(self.table.lower, self.table.upper)
 
-    def _hist(self, suffix: str, title: str, contents: Any, high: float = 1.0) -> Any:
-        made = hists.book(f"{self.testvar}{suffix}", title, self.table.nbins, 0.0, high)
-        return hists.set_bins(
-            made, np.concatenate(([0.0], contents, [0.0])), entries=self.table.nbins
-        )
+    def _hist(
+        self, suffix: str, title: str, contents: Any, high: float = 1.0, found: Any = None
+    ) -> Any:
+        """A histogram whose every bin is set to begin with, and again where something is
+        ``found``: in all of them, unless said."""
+        nbins = self.table.nbins
+        made = hists.book(f"{self.testvar}{suffix}", title, nbins, 0.0, high)
+        again = nbins if found is None else int(np.sum(found))
+        return hists.set_bins(made, np.concatenate(([0.0], contents, [0.0])), entries=nbins + again)
 
     def classifier_evaluation(
         self, test: Events, train: Events
@@ -344,8 +349,10 @@ class MethodCuts(Method):
         kept = self.table.bins(train_s) == np.arange(1, self.table.nbins + 1)
         training = np.where(kept, train_b, -0.1)
         made += [
-            self._hist("_trainingEffBvsS", self.testvar, training),
-            self._hist("_trainingRejBvsS", self.testvar, np.where(kept, 1.0 - train_b, 0.0)),
+            self._hist("_trainingEffBvsS", self.testvar, training, found=kept),
+            self._hist(
+                "_trainingRejBvsS", self.testvar, np.where(kept, 1.0 - train_b, 0.0), found=kept
+            ),
         ]
         steps = (np.arange(1, 1001) - 0.5) / np.float32(1000)
         test_curve = spline1(xs, ys, steps)

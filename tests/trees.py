@@ -143,5 +143,16 @@ class Folder:
     def _note_key(self, *_: object) -> None:
         """Nothing lists the keys here."""
 
+    @property
+    def _xrd(self) -> Folder:
+        return self
+
+    def tree(self, name: str, specs: dict, title: str) -> Folder:
+        """A tree to be written there: its own folder, which takes its columns."""
+        return Folder(f"{self.path}/{name}", self.kept)
+
+    def extend(self, columns: dict) -> None:
+        self.kept[self.path] = columns
+
     def write(self, name: str, what: object, title: str = "") -> None:
         self.kept[f"{self.path}/{name}"] = what

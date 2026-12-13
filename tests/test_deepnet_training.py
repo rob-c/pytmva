@@ -241,3 +241,27 @@ def test_a_network_booked_for_a_gpu_is_trained_on_the_cpu_and_says_so(capsys):
     said = capsys.readouterr().out
     assert "CUDA backend not enabled" in said
     assert "Will now use instead the CPU architecture !" in said
+
+
+@pytest.mark.parametrize(
+    ("asked", "said"),
+    [
+        ("Architecture=GPU", ["CUDA backend not enabled", "instead the CPU architecture !"]),
+        ("CUDNN", ["CUDA backend not enabled"]),
+        ("OPENCL", ["The OPENCL architecture has not been", "try using the GPU-CUDA", "CUDA back"]),
+        ("STANDARD", ["The STANDARD architecture is not", "We will use instead the CPU"]),
+        ("CPU", []),
+    ],
+)
+def test_whatever_architecture_is_asked_for_the_network_is_trained_on_the_cpu(
+    asked, said, monkeypatch, capsys
+):
+    monkeypatch.setattr(CONFIG, "silent", False)  # as a silent factory before this leaves it not
+    factory = Factory("job", "!V:!Silent:!Color:AnalysisType=Classification")
+    method = factory.BookMethod(loader(), Types.kDL, "M", f"V:Layout=LINEAR:{asked}")
+    out = capsys.readouterr().out
+    assert [line in out for line in said] == [True] * len(said)
+    assert out.count("Will now use the CPU architecture with BLAS") == 1
+    assert method.opt("Architecture") == "CPU" and method.opt("VerbosityLevel") == "Verbose"
+    name = asked.rpartition("=")[2]
+    assert f'    Architecture: "{name}" [' in out.partition("- Default:")[2].partition("- Def")[0]

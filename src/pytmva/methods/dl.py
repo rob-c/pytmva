@@ -23,6 +23,9 @@ from .deep import Deep
 
 __all__ = ["MethodDL", "MethodDNN"]
 
+#: Where TMVA sends whoever asks for an architecture there is not.
+SEE_GUIDE = "See the TMVA Users' Guide for instructions if you encounter problems."
+
 
 class MethodDL(Method):
     """``TMVA::MethodDL``: a network of layers, trained in batches."""
@@ -44,7 +47,18 @@ class MethodDL(Method):
         ),
     }
 
+    loose: ClassVar[dict[str, str]] = {
+        **dict.fromkeys(("CROSSENTROPY", "SUMOFSQUARES", "MUTUALEXCLUSIVE"), "ErrorStrategy"),
+        **dict.fromkeys(
+            ("XAVIER", "XAVIERUNIFORM", "GAUSS", "UNIFORM", "IDENTITY", "ZERO"),
+            "WeightInitialization",
+        ),
+        **dict.fromkeys(("STANDARD", "CPU", "GPU", "OPENCL", "CUDNN"), "Architecture"),
+    }
+
     def process_options(self) -> None:
+        self.architecture = str(self.opt("Architecture")).upper()
+        self.option_values["Architecture"] = "CPU"  # the one there is, whatever was asked for
         self.history: dict[str, list[tuple[int, float]]] = {"trainingError": [], "valError": []}
         try:
             self.deep = Deep(self)
@@ -62,12 +76,24 @@ class MethodDL(Method):
         if self.opt("V"):
             from ..optiondump import DL_OPTIONS, print_parsed
 
-            print_parsed(self.log, self.options.text, DL_OPTIONS)
+            print_parsed(self.log, self.options, DL_OPTIONS)
         super().setup()
 
     def booked(self) -> None:
         """``ProcessOptions``' word on the architecture, which is always the CPU here."""
-        if str(self.opt("Architecture")).upper() == "GPU":
+        if self.architecture == "STANDARD":
+            self.log.warning(
+                "The STANDARD architecture is not supported anymore. Please use Architecture=CPU "
+                f"or Architecture=CPU.{SEE_GUIDE}"
+            )
+            self.log.info("We will use instead the CPU architecture")
+        if self.architecture == "OPENCL":
+            self.log.error(
+                "The OPENCL architecture has not been implemented yet. Please use "
+                f"Architecture=CPU or Architecture=CPU for the time being. {SEE_GUIDE}"
+            )
+            self.log.info("We will try using the GPU-CUDA architecture if available")
+        if self.architecture in ("GPU", "CUDNN", "OPENCL"):
             self.log.error(
                 "CUDA backend not enabled. Please make sure you have CUDA installed and it was "
                 "successfully detected by CMAKE by using -Dtmva-gpu=On  "

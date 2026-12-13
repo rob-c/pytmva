@@ -64,11 +64,8 @@ DL_OPTIONS = (
     ("Architecture", "CPU", "Which architecture to perform the training on."),
     (
         "TrainingStrategy",
-        "LearningRate=1e-5,Momentum=0.3,Repetitions=3,ConvergenceSteps=50,"
-        "BatchSize=30,TestRepetitions=7,WeightDecay=0.0,Renormalize=L2,DropConfig=0.0,"
-        "DropRepetitions=5|LearningRate=1e-4,Momentum=0.3,Repetitions=3,ConvergenceSteps=50,"
-        "BatchSize=20,TestRepetitions=7,WeightDecay=0.001,Renormalize=L2,DropConfig=0.0+0.5+0.5,"
-        "DropRepetitions=5,Multithreading=True",
+        "LearningRate=1e-3,Momentum=0.0,ConvergenceSteps=100,MaxEpochs=2000,Optimizer=ADAM,"
+        "BatchSize=30,TestRepetitions=1,WeightDecay=0.0,Regularization=None,DropConfig=0.0",
         "Defines the training strategies.",
     ),
 )
@@ -87,14 +84,16 @@ def _block(log: Any, text: str, given: list[str], rest: list[str]) -> None:
         log.verbose(line)
 
 
-def print_parsed(log: Any, text: str, declared: tuple[tuple[str, str, str], ...]) -> None:
-    """Both of ``ParseOptions``' listings of ``text`` against the ``declared`` options.
+def print_parsed(
+    log: Any, options: Options, declared: tuple[tuple[str, str, str], ...]
+) -> None:
+    """Both of ``ParseOptions``' listings of ``options`` against those ``declared``.
 
     The method's log prints what is verbose from here on, as ``SetMinType(kVERBOSE)`` has it.
     """
     log.minimum = VERBOSE
-    _block(log, text, [], ['    Boost_num: "0" [Number of times the classifier will be boosted]'])
-    options = Options(text)
+    boost = '    Boost_num: "0" [Number of times the classifier will be boosted]'
+    _block(log, options.text, [], [boost])
     given, rest = [], []
     for name, default, description in declared:
         if options.given(name):
@@ -104,4 +103,4 @@ def print_parsed(log: Any, text: str, declared: tuple[tuple[str, str, str], ...]
             given.append(f'    {name}: "{value}" [{description}]')
         else:
             rest.append(f'    {name}: "{default}" [{description}]')
-    _block(log, text, given, rest)
+    _block(log, options.text, given, rest)

@@ -117,8 +117,20 @@ def _three(ys: Any, factors: Any) -> Any:
 
 
 def _bin_of(xs: Any, x: Any) -> Any:
-    """The last point at or below each ``x``, clamped to the points: ``TSpline::Eval``'s search."""
-    return np.clip(np.searchsorted(xs, x, side="right") - 1, 0, len(xs) - 1)
+    """The last point at or below each ``x``, clamped to the points: ``TSpline::Eval``'s search.
+
+    It is ``std::lower_bound`` from the last point down, halved here as there: where the points
+    are not in order, as the efficiencies of cuts on another sample are not, which one is found
+    depends on those looked at.
+    """
+    backwards, x = np.asarray(xs)[::-1], np.asarray(x)
+    low, high = np.zeros(x.shape, dtype=np.int64), np.full(x.shape, len(backwards))
+    while np.any(low < high):
+        middle = (low + high) // 2
+        above = (low < high) & (backwards[np.minimum(middle, len(backwards) - 1)] > x)
+        high = np.where(above | (low >= high), high, middle)
+        low = np.where(above, middle + 1, low)
+    return np.clip(len(backwards) - low - 1, 0, len(backwards) - 1)
 
 
 def spline2(xs: Any, ys: Any, x: Any) -> Any:

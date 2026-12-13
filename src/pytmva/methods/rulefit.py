@@ -69,13 +69,15 @@ class MethodRuleFit(Method):
     }
 
     def process_options(self) -> None:
-        module = str(self.opt("RuleFitModule")).lower()
+        for name in ("RuleFitModule", "Model", "ForestType"):
+            self.option_values[name] = str(self.opt(name)).lower()
+        module = self.opt("RuleFitModule")
         if module != "rftmva":
             raise self.log.refuse(
                 f"RuleFitModule={self.opt('RuleFitModule')} is Friedman's own RuleFit program, "
                 "which xrdroot does not run; it has TMVA's module, RuleFitModule=RFTMVA"
             )
-        model = str(self.opt("Model")).lower()
+        model = self.opt("Model")
         if model not in MODELS:
             raise self.log.fatal(
                 f"Model={self.opt('Model')} is not a RuleFit model; the models "
