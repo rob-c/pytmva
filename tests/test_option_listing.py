@@ -29,6 +29,7 @@ def test_a_listing_is_tagged_as_verbose_where_there_is_no_colour(
     coloured, tag, monkeypatch, capsys
 ):
     monkeypatch.setattr(CONFIG, "use_color", coloured)
+    monkeypatch.setattr(CONFIG, "silent", False)  # as a silent factory before this leaves it not
     print_parsed(Logger("DL"), "V:Layout=TANH|4", DECLARED)
     lines = capsys.readouterr().out.splitlines()
     assert lines == [f"{tag}{'':25}: {line}" for line in WITH_NONE + WITH_GIVEN]
