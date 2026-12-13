@@ -195,3 +195,19 @@ def test_the_weights_and_the_inverse_hessian_are_roots_to_the_last_digit():
         -1.9268100359805258,
         -0.09153702023105222,
     ]
+
+
+def test_the_inputs_are_ranked_by_the_weighted_mean_or_spread_of_what_they_were_given():
+    """As ROOT prints the ranking of the same training, the background's events being weighted."""
+    kind, found = trained(Types.kMLP, "NCycles=3:HiddenLayers=4:VarTransform=N").ranking()
+    assert kind == "Importance"
+    assert [(name, f"{value:.3e}") for name, value in found] == [
+        ("x", "9.650e-01"),
+        ("y", "8.700e-01"),
+        ("z", "6.332e-01"),
+    ]
+
+
+def test_the_ranking_of_a_regression_which_has_no_signal_is_of_no_numbers():
+    made = trained(Types.kMLP, "NCycles=2:HiddenLayers=3", regression_loader(), "Regression")
+    assert all(np.isnan(value) for _, value in made.ranking()[1])

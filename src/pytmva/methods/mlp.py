@@ -13,10 +13,11 @@ from __future__ import annotations
 from typing import Any, ClassVar
 
 import numpy as np
-from pymaths.contraction import accumulate
+from pymaths.contraction import accumulate, fmuladd
 
 from ..dataset import Events
 from ..floats import class_shares
+from ..growing import running_sum
 from ..hooks import TRandom3, unsupported
 from ..method import CLASSIFICATION, MULTICLASS, REGRESSION, Method
 from ..perceptron import Cycles, Perceptron, Sample, Settings, from_xml
@@ -52,6 +53,18 @@ def targets_of(method: Method, events: Events) -> tuple[Any, str]:
         return (events.classes[:, None] == classes).astype(np.float64), "softmax"
     signal = events.classes == method.dsi.GetSignalClassIndex()
     return signal.astype(np.float64)[:, None], "ce"
+
+
+def _moments(column: Any, weights: Any) -> tuple[float, float]:
+    """``MethodBase::Statistics``: the weighted mean and spread of one class's values, which of
+    a class with no events are not numbers."""
+    if not len(weights):
+        return np.nan, np.nan
+    weights = np.asarray(weights, dtype=np.float64)
+    total = running_sum(weights)
+    mean = accumulate(0.0, weights, column) / total
+    square = accumulate(0.0, weights * column, column) / total
+    return mean, float(np.sqrt(fmuladd(-mean, mean, square)))
 
 
 class MethodMLP(Method):
@@ -148,9 +161,7 @@ class MethodMLP(Method):
         self.log.info("")
         training, synapses = self._sample(events), len(self.network.weights)
         if synapses > training.count:
-            self.log.warning(
-                f"ANN too complicated: #events={training.count}\t#synapses={synapses}"
-            )
+            self.log.warning(f"ANN too complicated: #events={training.count}\t#synapses={synapses}")
         test = self.loader.dataset().test if self.loader is not None else events
         watched = bool(self.opt("EpochMonitoring")) and self.analysis != REGRESSION
         cycles = Cycles(
@@ -191,17 +202,21 @@ class MethodMLP(Method):
         return class_shares(found)
 
     def ranking(self) -> tuple[str, list[tuple[str, float]]]:
-        """``MethodANNBase::CreateRanking``: each input's squared weights times its mean squared."""
+        """``MethodANNBase::CreateRanking``: each input's squared weights times its usual size
+        squared, which is the classes' mean or, where that is more, their spread."""
         events = self._statistics
         signal = events.classes == self.dsi.GetSignalClassIndex()
         first = self.network.matrices[0]
         found = []
         for index, info in enumerate(self.dsi.variables):
-            column = events.values[:, index]
-            mean_s, mean_b = column[signal].mean(), column[~signal].mean()
-            rms = (column[signal].std() + column[~signal].std()) / 2.0
-            average = max((abs(mean_s) + abs(mean_b)) / 2.0, rms)
-            found.append((info.label, accumulate(0.0, first[index], first[index]) * average**2))
+            column = np.asarray(events.values[:, index], dtype=np.float64)
+            means, spreads = zip(
+                *(_moments(column[side], events.weights[side]) for side in (signal, ~signal)),
+                strict=True,
+            )
+            usual = max(sum(map(abs, means)) / 2.0, sum(spreads) / 2.0)
+            squares = accumulate(0.0, first[index], first[index])
+            found.append((info.label, squares * (usual * usual)))
         return "Importance", found
 
     def monitoring(self, output: Any, directory: str) -> None:
@@ -230,4 +245,3 @@ class MethodMLP(Method):
         self.network, self.inverse = from_xml(
             node, ACTIVATIONS[self.hidden], self.output_name, self.combined
         )
-
