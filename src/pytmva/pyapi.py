@@ -8,20 +8,26 @@ more than saying which kind of method it is about to book.
 
 What is not nothing is the executable a PyMVA test shells out to when it
 generates its model file (``gSystem->Exec(TMVA::Python_Executable() + " gen.py")``):
-TMVA answers with the interpreter it embeds, so xrdroot answers with the one
-running it, which is the only one that can import the packages the model needs.
+TMVA answers ``python3``, trusting ``PATH`` to find the one it embeds. That is the
+answer here too wherever it finds the interpreter running this, which is the only one
+sure to import the packages the model needs, and that one's own path where it does not.
 """
 
 from __future__ import annotations
 
+import shutil
 import sys
+from pathlib import Path
 
 __all__ = ["PyMethodBase", "Python_Executable"]
 
 
 def Python_Executable() -> str:
-    """The interpreter running xrdroot: the one PyMVA's model scripts must use."""
-    return sys.executable
+    """What a shell starts the interpreter running this with: ``python3``, as TMVA has it,
+    or its path if that would start another."""
+    found = shutil.which("python3")
+    here = found is not None and Path(found).parent == Path(sys.executable).parent
+    return "python3" if here else sys.executable
 
 
 class PyMethodBase:
