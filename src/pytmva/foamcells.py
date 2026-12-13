@@ -14,6 +14,7 @@ from __future__ import annotations
 from typing import Any
 
 import numpy as np
+from pymaths.contraction import fmuladd
 
 __all__ = ["Cells"]
 
@@ -60,7 +61,7 @@ class Cells:
                     posi[k] *= x
                 else:
                     size[k] *= 1.0 - x
-                    posi[k] = posi[k] * (1.0 - x) + x
+                    posi[k] = fmuladd(posi[k], 1.0 - x, x)
                 child, parent = parent, int(self.parent[parent])
             self._hcub[cell] = (posi, size)
         return self._hcub[cell]

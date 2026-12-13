@@ -32,17 +32,21 @@ def expf(x: Any) -> Any:
     return np.asarray(_EXPF(np.asarray(x, dtype=np.float32)), dtype=np.float64)
 
 
-def class_shares(outputs: Any) -> Any:
+def class_shares(outputs: Any, single: bool = False) -> Any:
     """``GetMulticlassValues`` of a method whose outputs are floats: a row of them for each event
-    made into chances, each the share its exponential has, from the differences of the outputs."""
-    single = np.asarray(outputs, dtype=np.float32)
+    made into chances, each the share its exponential has, from the differences of the outputs.
+
+    The exponentials are summed in a ``Double_t`` or, for a foam, in a ``Float_t``: ``single``.
+    """
+    kind = np.float32 if single else np.float64
+    rows = np.asarray(outputs, dtype=np.float32)
     found = []
-    for index, mine in enumerate(single.T):
-        total = np.zeros(len(single))
-        for other, theirs in enumerate(single.T):
+    for index, mine in enumerate(rows.T):
+        total = np.zeros(len(rows), dtype=kind)
+        for other, theirs in enumerate(rows.T):
             if other != index:
-                total = total + expf(theirs - mine)
-        found.append(1.0 / (1.0 + total))
+                total = (total + expf(theirs - mine)).astype(kind)
+        found.append(1.0 / (1.0 + total.astype(np.float64)))
     return np.stack(found, axis=1)
 
 
