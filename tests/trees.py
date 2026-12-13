@@ -53,6 +53,35 @@ def loader(name: str = "ds", spectator: bool = False, shift: float = 1.0) -> Dat
     return made
 
 
+def negative_loader(name: str = "ds") -> DataLoader:
+    """The signal and the background of :func:`loader`, a fifth of the events weighing less
+    than nothing."""
+    made = DataLoader(name)
+    for variable in VARIABLES:
+        made.AddVariable(variable, "F")
+    made.AddSignalTree(gaussian("signal", 1.0, 1))
+    made.AddBackgroundTree(gaussian("background", -1.0, 2))
+    made.SetWeightExpression("weight-0.7")
+    made.PrepareTrainingAndTestTree("", "SplitMode=Random:NormMode=NumEvents:!V")
+    return made
+
+
+def counting_loader(name: str = "ds") -> DataLoader:
+    """The signal and the background with their variables cut to whole numbers, so that many
+    events are the same distance from a point; the signal's weights are the background's."""
+    made = DataLoader(name)
+    for variable in VARIABLES:
+        made.AddVariable(variable, "F")
+    for title, shift, seed in (("signal", 1.0, 1), ("background", -1.0, 2)):
+        columns = gaussian(title, shift, seed).arrays()
+        whole = {name: np.round(columns[name]) for name in VARIABLES}
+        tree = ArrayTree(f"{title}_counts", {**whole, "weight": columns["weight"]})
+        getattr(made, f"Add{title.capitalize()}Tree")(tree)
+    made.SetWeightExpression("weight")
+    made.PrepareTrainingAndTestTree("", "SplitMode=Random:NormMode=NumEvents:!V")
+    return made
+
+
 def regression_loader(name: str = "ds") -> DataLoader:
     """400 events whose target is a smooth function of two variables."""
     rng = np.random.default_rng(7)

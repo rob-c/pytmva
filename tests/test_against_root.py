@@ -16,7 +16,8 @@ import pytest
 from pymaths import contraction
 
 from pytmva import Reader, Types
-from trees import VARIABLES, multiclass_loader, regression_loader, trained
+from pytmva.log import TMVAError
+from trees import VARIABLES, counting_loader, multiclass_loader, regression_loader, trained
 
 CLASSIFIERS = [
     (
@@ -95,6 +96,27 @@ CLASSIFIERS = [
         "NTrees=5:MaxDepth=3:BoostType=Grad:nCuts=-1",
         [-0.9298513497223873, 0.7858782042175485, 0.6491785993928754, 0.5722636426096464],
     ),
+    (
+        "KNN",
+        "nkNN=10",
+        [0.43382789734255933, 0.9101499709814053, 0.5901455731482781, 0.8873331406998491],
+    ),
+    (
+        "KNN",
+        "nkNN=7:UseKernel:Kernel=Gaus:ScaleFrac=0.7",
+        [0.4453303349228046, 0.9441040308292733, 0.9567971335032855, 1.0],
+    ),
+    (
+        "KNN",
+        "nkNN=7:UseKernel:Kernel=Poln",
+        [0.3022055163837316, 0.9997164141070612, 0.9982584990065345, 1.0],
+    ),
+    (
+        "KNN",
+        "nkNN=7:!UseWeight:BalanceDepth=0:ScaleFrac=0",
+        [0.42857142857142855, 0.8571428571428571, 0.7142857142857143, 0.8571428571428571],
+    ),
+    ("LD", "", [0.0468331016600132, 0.06316614151000977, 0.07541591674089432, 0.08766569197177887]),
 ]
 
 REGRESSIONS = [
@@ -140,6 +162,17 @@ REGRESSIONS = [
         "NTrees=5:MaxDepth=3:BoostType=AdaBoostR2:nCuts=-1",
         [34.04145431518555, 10.208490371704102, 10.208490371704102, 10.208490371704102],
     ),
+    ("KNN", "nkNN=10", [26.1686821, 7.45372152, 5.85455179, 8.90099621]),
+    ("KNN", "nkNN=5:!UseWeight", [25.1307049, 6.06009722, 3.84088135, 9.29113293]),
+    ("LD", "", [13.4598627, -0.655953944, -11.242815, -21.8296776]),
+    ("LD", "VarTransform=N", [13.4598598, -0.655953944, -11.2428131, -21.8296719]),
+]
+
+#: Events at whole numbers, many of them the same way from a point: which of them are the
+#: nearest is which TMVA's tree comes to first.
+TIED = [
+    ("nkNN=10", [0.5741051084737651, 0.8002274086998148, 0.7500323773687162, 1.0]),
+    ("nkNN=5:BalanceDepth=2", [0.16424665506784655, 0.8632924409502986, 0.5798395863594842, 1.0]),
 ]
 
 #: Each point's chance of being of each of the three classes.
@@ -156,8 +189,7 @@ SEVERAL = [
     ),
     (
         "BDT",
-        "NTrees=5:MaxDepth=3:BoostType=Grad:UseBaggedBoost:BaggedSampleFraction=0.6:"
-        "nCuts=-1",
+        "NTrees=5:MaxDepth=3:BoostType=Grad:UseBaggedBoost:BaggedSampleFraction=0.6:nCuts=-1",
         [
             [0.047343574464321136, 0.9096856117248535, 0.04297080636024475],
             [0.362334281206131, 0.5359143018722534, 0.1017514243721962],
@@ -193,6 +225,19 @@ def answers(call: str, variables: tuple[str, ...]) -> list:
 def test_a_classifier_answers_what_roots_does(kind, options, expected):
     trained(getattr(Types, f"k{kind}"), options)
     assert answers("EvaluateMVA", VARIABLES) == pytest.approx(expected, rel=1e-6)
+
+
+@pytest.mark.parametrize(("options", "expected"), TIED)
+def test_of_events_equally_near_those_roots_tree_meets_first_are_taken(options, expected):
+    trained(Types.kKNN, options, counting_loader())
+    assert answers("EvaluateMVA", VARIABLES) == pytest.approx(expected, rel=1e-12)
+
+
+def test_neighbours_that_all_weigh_nothing_are_refused_as_tmva_refuses_them():
+    # The ten nearest of the third point are equally far, and the kernel gives the furthest none.
+    trained(Types.kKNN, "nkNN=10:UseKernel:Kernel=Poln", counting_loader())
+    with pytest.raises(TMVAError, match="kNN result total weight is not positive"):
+        answers("EvaluateMVA", VARIABLES)
 
 
 @pytest.mark.parametrize(("kind", "options", "expected"), REGRESSIONS)
