@@ -20,7 +20,6 @@ from ..log import CONFIG
 from ..method import CLASSIFICATION, MULTICLASS, REGRESSION, Method
 from ..xmlfile import Node
 from .deep import Deep
-from .mlp import outputs
 
 __all__ = ["MethodDL", "MethodDNN"]
 
@@ -90,7 +89,12 @@ class MethodDL(Method):
         self.deep.train(events, nvalid)
 
     def evaluate(self, values: Any) -> Any:
-        return outputs(self, self.deep.network, values)
+        found = self.deep.network(values)
+        if self.analysis == CLASSIFICATION:
+            return found[:, 0]
+        if self.analysis == REGRESSION:
+            return self.handler.inverse_targets(found)
+        return found
 
     def add_weights(self, node: Node) -> None:
         self.deep.write(node)

@@ -1,14 +1,11 @@
-"""``MLP``: TMVA's multilayer perceptron, trained by BFGS or by back propagation in NumPy.
+"""``MLP``: TMVA's multilayer perceptron, trained by back propagation or by BFGS.
 
 ``HiddenLayers=N+5`` (``N`` the number of variables, several layers
 comma-separated), ``NeuronType=tanh`` for the hidden layers, a sigmoid
 output with the cross entropy for a classification and a linear one with
-the squared error otherwise, ``NCycles`` iterations of ``TrainingMethod``:
-``BFGS`` is SciPy's limited-memory BFGS, ``BP`` and ``GA`` minibatch
-gradient descent at ``LearningRate``. ``UseRegulator`` - TMVA's Bayesian
-regulator, which tunes the weight decay as it goes - is a fixed weight
-decay here. The network is written in TMVA's MLP ``<Layout>``, and TMVA's
-MLP weight files are read.
+the squared error otherwise, ``NCycles`` epochs of ``TrainingMethod``.
+The network and its training are :mod:`..perceptron`'s; this is what the
+options, the weight file and the monitoring make of them.
 """
 
 from __future__ import annotations
@@ -16,17 +13,23 @@ from __future__ import annotations
 from typing import Any, ClassVar
 
 import numpy as np
+from pymaths.contraction import accumulate
 
 from ..dataset import Events
+from ..floats import class_shares
+from ..hooks import TRandom3, unsupported
 from ..method import CLASSIFICATION, MULTICLASS, REGRESSION, Method
-from ..nettrain import Descent, initial_network, loss_and_gradient, train_bfgs, train_descent
-from ..networks import ACTIVATIONS, Network, mlp_from_xml
+from ..perceptron import Cycles, Perceptron, Sample, Settings, from_xml
+from ..perceptron.activations import ACTIVATIONS
+from ..perceptron.monitoring import EpochMonitor, weight_histograms
+from ..perceptron.network import COMBINED
+from ..perceptron.regulator import inverse_hessian
 from ..xmlfile import Node
 
 __all__ = ["MethodMLP", "layer_sizes", "targets_of"]
 
-#: The weight decay standing in for the Bayesian regulator.
-REGULATOR_DECAY = 1e-3
+#: What the network's answers are to be, for each analysis.
+KINDS = {CLASSIFICATION: "entropy", REGRESSION: "regression", MULTICLASS: "softmax"}
 
 
 def layer_sizes(spec: str, nvar: int, nout: int) -> list[int]:
@@ -51,16 +54,6 @@ def targets_of(method: Method, events: Events) -> tuple[Any, str]:
     return signal.astype(np.float64)[:, None], "ce"
 
 
-def outputs(method: Method, network: Network, values: Any) -> Any:
-    """The network's answer: one value per event, a class distribution, or the targets."""
-    found = network(values)
-    if method.analysis == CLASSIFICATION:
-        return found[:, 0]
-    if method.analysis == REGRESSION:
-        return method.handler.inverse_targets(found)
-    return found
-
-
 class MethodMLP(Method):
     """``TMVA::MethodMLP``."""
 
@@ -70,97 +63,171 @@ class MethodMLP(Method):
         "NCycles": 500,
         "HiddenLayers": "N,N-1",
         "NeuronType": "sigmoid",
-        "RandomSeed": 1,
-        "EstimatorType": "MSE",
-        "NeuronInputType": "sum",
-        "TrainingMethod": "BP",
-        "LearningRate": 0.02,
-        "DecayRate": 0.01,
         "TestRate": 10,
-        "BatchSize": -1,
-        "UseRegulator": False,
-        "WeightRange": 1.0,
     }
 
+    #: How many perceptrons have been monitored, which numbers the directories of their epochs.
+    monitored: ClassVar[int] = 0
+
     def process_options(self) -> None:
+        self._check()
         nout = {REGRESSION: self.dsi.GetNTargets(), MULTICLASS: self.dsi.GetNClasses()}
         self.sizes = layer_sizes(
             str(self.opt("HiddenLayers")), self.dsi.GetNVariables(), nout.get(self.analysis, 1)
         )
-        self.hidden = ACTIVATIONS.get(str(self.opt("NeuronType")).lower(), "sigmoid")
-        output = {CLASSIFICATION: "sigmoid", MULTICLASS: "softmax"}.get(self.analysis, "linear")
-        activations = [self.hidden] * (len(self.sizes) - 2) + ["linear"]
-        self.network = initial_network(self.sizes, activations, output, int(self.opt("RandomSeed")))
+        self.output_name = "sigmoid" if self.analysis == CLASSIFICATION else "linear"
+        # Whatever was asked for, the estimator is the one that goes with the output.
+        self.option_values["EstimatorType"] = "CE" if self.output_name == "sigmoid" else "MSE"
+        self.network = Perceptron(
+            self.sizes, ACTIVATIONS[self.hidden], ACTIVATIONS[self.output_name], self.combined
+        )
+        self.random = TRandom3(int(self.opt("RandomSeed")))
+        self.network.initialise(self.random)
+        self.inverse: Any = None
+        self.cycles: Cycles | None = None
+
+    def _check(self) -> None:
+        """The functions a neuron can have, and the trainings there are."""
+        self.hidden = str(self.opt("NeuronType")).lower()
+        if self.hidden not in ACTIVATIONS:
+            raise self.log.fatal(f"no Activation function of type {self.opt('NeuronType')} found")
+        self.combined = str(self.opt("NeuronInputType")).lower()
+        if self.combined not in COMBINED:
+            raise self.log.fatal(f"no Neuron input of type {self.opt('NeuronInputType')} found")
+        if str(self.opt("TrainingMethod")).upper() == "GA":
+            raise unsupported(
+                "TrainingMethod=GA looks for each weight of an MLP no farther than the variable of "
+                "the same number is wide and leaves nought for the rest, a network that answers "
+                "every event alike; train it with TrainingMethod=BFGS or TrainingMethod=BP."
+            )
 
     def booked(self) -> None:
         self.log.header("Building Network. ")
         self.log.info("Initializing weights")
 
-    def train(self, events: Events) -> None:
-        target, kind = targets_of(self, events)
-        self.log.info("Training Network")
-        self.log.info("")
-        decay = REGULATOR_DECAY if self.opt("UseRegulator") else 0.0
-        cycles = int(self.opt("NCycles"))
-        values = events.values
-        if str(self.opt("TrainingMethod")).upper() == "BFGS":
-            train_bfgs(self.network, values, target, events.weights, kind, cycles, decay)
-        else:
-            batch = int(self.opt("BatchSize"))
-            settings = Descent(
-                learning_rate=float(self.opt("LearningRate")),
-                momentum=0.0,
-                batch_size=batch if batch > 0 else 1 if len(values) < 2 else min(len(values), 32),
-                convergence_steps=cycles,
-                max_epochs=cycles,
-                decay=decay,
-                optimizer="SGD",
-            )
-            data = (values, target, events.weights)
-            self.network = train_descent(self.network, data, data, kind, settings)
-        if self.opt("UseRegulator"):
-            self._regulator_line(events, target, kind)
-        self._statistics = events
+    # -- the training --------------------------------------------------------------------------
 
-    def _regulator_line(self, events: Events, target: Any, kind: str) -> None:
-        """TMVA's closing line of a regulated training: the training and test losses."""
-        train_error = loss_and_gradient(self.network, events.values, target, events.weights, kind)[
-            0
-        ]
-        test = self.loader.dataset().test if self.loader is not None else events
-        transformed = self.handler.apply(test)
-        test_target, _ = targets_of(self, transformed)
-        test_error = loss_and_gradient(
-            self.network, transformed.values, test_target, transformed.weights, kind
-        )[0]
-        self.log.info(
-            f"Finalizing handling of Regulator terms, trainE={train_error:g} testE={test_error:g}"
+    def settings(self, events: int) -> Settings:
+        """The options of the training, for a sample of so many events."""
+        batch = 0
+        if str(self.opt("BPMode")).lower() == "batch":
+            batch = int(self.opt("BatchSize"))
+            batch = batch if 1 <= batch <= events else events
+        return Settings(
+            epochs=int(self.opt("NCycles")),
+            bfgs=str(self.opt("TrainingMethod")).upper() == "BFGS",
+            learning_rate=float(self.opt("LearningRate")),
+            decay_rate=float(self.opt("DecayRate")),
+            test_rate=int(self.opt("TestRate")),
+            batch=batch,
+            reset_step=int(self.opt("ResetStep")),
+            tau=float(self.opt("Tau")),
+            regulate=bool(self.opt("UseRegulator")),
+            update_limit=int(self.opt("UpdateLimit")),
+            weight_range=float(self.opt("WeightRange")),
+            sampling=float(self.opt("Sampling")),
+            sampling_epochs=float(self.opt("SamplingEpoch")),
+            sample_training=bool(self.opt("SamplingTraining")),
+            sample_testing=bool(self.opt("SamplingTesting")),
+            improvement=float(self.opt("ConvergenceImprove")),
+            steps=int(self.opt("ConvergenceTests")),
         )
 
+    def _sample(self, events: Events) -> Sample:
+        desired, _ = targets_of(self, events)
+        return Sample(
+            np.asarray(events.values, dtype=np.float64),
+            np.asarray(events.weights, dtype=np.float64),
+            np.asarray(desired, dtype=np.float64).reshape(len(events), -1),
+            events.classes == self.dsi.GetSignalClassIndex(),
+            bool(self.opt("IgnoreNegWeightsInTraining")),
+        )
+
+    def train(self, events: Events) -> None:
+        self.log.info("Training Network")
+        self.log.info("")
+        training, synapses = self._sample(events), len(self.network.weights)
+        if synapses > training.count:
+            self.log.warning(
+                f"ANN too complicated: #events={training.count}\t#synapses={synapses}"
+            )
+        test = self.loader.dataset().test if self.loader is not None else events
+        watched = bool(self.opt("EpochMonitoring")) and self.analysis != REGRESSION
+        cycles = Cycles(
+            self.network,
+            KINDS[self.analysis],
+            self.settings(training.count),
+            training,
+            self._sample(self.handler.apply(test)),
+            self.random,
+            TRandom3(int(self.opt("RandomSeed"))),
+            self.log,
+            EpochMonitor() if watched else None,
+        )
+        cycles.run()
+        self._finish(cycles)
+        self.cycles, self._statistics = cycles, events
+
+    def _finish(self, cycles: Cycles) -> None:
+        """The regulators' last word, and the inverse Hessian a regulated network is kept with."""
+        train, test = (np.float32(cycles.estimate(name)) for name in ("training", "testing"))
+        if cycles.regulator is not None:
+            self.log.info(
+                f"Finalizing handling of Regulator terms, trainE={train:g} testE={test:g}"
+            )
+            cycles.update(cycles.regulator)
+            self.log.info("Done with handling of Regulator terms")
+        if cycles.regulator is not None or self.opt("CalculateErrors"):
+            self.inverse = inverse_hessian(self.network, cycles.seen["training"], cycles.entropy)
+
+    # -- what it answers -----------------------------------------------------------------------
+
     def evaluate(self, values: Any) -> Any:
-        return outputs(self, self.network, values)
+        found = self.network.outputs(values)
+        if self.analysis == CLASSIFICATION:
+            return found[:, 0]
+        if self.analysis == REGRESSION:
+            return self.handler.inverse_targets(found)
+        return class_shares(found)
 
     def ranking(self) -> tuple[str, list[tuple[str, float]]]:
         """``MethodANNBase::CreateRanking``: each input's squared weights times its mean squared."""
         events = self._statistics
         signal = events.classes == self.dsi.GetSignalClassIndex()
-        first = self.network.layers[0][0]
+        first = self.network.matrices[0]
         found = []
         for index, info in enumerate(self.dsi.variables):
             column = events.values[:, index]
             mean_s, mean_b = column[signal].mean(), column[~signal].mean()
             rms = (column[signal].std() + column[~signal].std()) / 2.0
             average = max((abs(mean_s) + abs(mean_b)) / 2.0, rms)
-            found.append((info.label, float(np.sum(first[:, index] ** 2)) * average * average))
+            found.append((info.label, accumulate(0.0, first[index], first[index]) * average**2))
         return "Importance", found
 
     def monitoring(self, output: Any, directory: str) -> None:
+        """``WriteMonitoringHistosToFile``: the estimators, the weights, and a directory of what
+        each test left, which is empty but for ``EpochMonitoring``."""
         self.log.info(f"Write special histos to file: {output.GetName()}:/{directory}")
+        if output.silent or self.cycles is None:
+            return
+        weights = weight_histograms(self.network, "weights_hist")
+        for histogram in [*self.cycles.histograms(), *weights]:
+            output.write(directory, histogram)
+        number, MethodMLP.monitored = MethodMLP.monitored, MethodMLP.monitored + 1
+        name = f"EpochMonitoring_{number:4d}" if number else "EpochMonitoring"
+        output.directory(f"{directory}/{name}")
+        for histogram in self.cycles.watch.histograms() if self.cycles.watch is not None else []:
+            output.write(f"{directory}/{name}", histogram)
+
+    # -- the weight file -----------------------------------------------------------------------
 
     def add_weights(self, node: Node) -> None:
-        self.network.mlp_xml(node)
+        self.network.write(node, self.inverse)
 
     def read_weights(self, node: Any) -> None:
         self.log.header("Building Network. ")
         self.log.info("Initializing weights")
-        self.network = mlp_from_xml(node, self.hidden, self.network.output)
+        self.network, self.inverse = from_xml(
+            node, ACTIVATIONS[self.hidden], self.output_name, self.combined
+        )
+

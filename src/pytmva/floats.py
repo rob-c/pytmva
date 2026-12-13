@@ -2,13 +2,48 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+import ctypes
+import ctypes.util
+from collections.abc import Callable, Iterable
 from typing import Any
 
 import numpy as np
 from pymaths import contraction
 
-__all__ = ["dot", "fused"]
+__all__ = ["class_shares", "dot", "expf", "fused"]
+
+
+def _c_expf() -> Callable[[float], float]:
+    """The C library's ``exp`` of a ``float``, which C++ takes when it is given one, or the
+    ``double``'s rounded, where no C library is found."""
+    try:
+        found = ctypes.CDLL(ctypes.util.find_library("m") or None).expf
+    except (OSError, AttributeError):
+        return lambda x: float(np.float32(np.exp(np.float64(x))))
+    found.restype, found.argtypes = ctypes.c_float, [ctypes.c_float]
+    return found
+
+
+_EXPF = np.frompyfunc(_c_expf(), 1, 1)
+
+
+def expf(x: Any) -> Any:
+    """``std::exp`` of each ``float``, in doubles."""
+    return np.asarray(_EXPF(np.asarray(x, dtype=np.float32)), dtype=np.float64)
+
+
+def class_shares(outputs: Any) -> Any:
+    """``GetMulticlassValues`` of a method whose outputs are floats: a row of them for each event
+    made into chances, each the share its exponential has, from the differences of the outputs."""
+    single = np.asarray(outputs, dtype=np.float32)
+    found = []
+    for index, mine in enumerate(single.T):
+        total = np.zeros(len(single))
+        for other, theirs in enumerate(single.T):
+            if other != index:
+                total = total + expf(theirs - mine)
+        found.append(1.0 / (1.0 + total))
+    return np.stack(found, axis=1)
 
 
 def fused(a: Any, b: Any, c: Any) -> Any:

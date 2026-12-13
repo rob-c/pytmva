@@ -18,6 +18,7 @@ import numpy as np
 
 from ..dataset import Events
 from ..fdaformula import FormulaError, compile_fda, tformula_text
+from ..floats import class_shares
 from ..genetic import GeneticFitter, Interval
 from ..mcfitter import MCFitter
 from ..method import CLASSIFICATION, MULTICLASS, REGRESSION, Method
@@ -206,8 +207,7 @@ class MethodFDA(Method):
         if self.analysis == REGRESSION:
             return self.handler.inverse_targets(self._values(sets[:1], values)[0][:, None])
         outputs = np.stack([self._values(sets[d : d + 1], values)[0] for d in range(self.dims)], 1)
-        shifted = outputs[:, None, :] - outputs[:, :, None]
-        return 1.0 / np.exp(shifted).sum(axis=2)
+        return class_shares(outputs)
 
     # -- the weight file ------------------------------------------------------------------
 
