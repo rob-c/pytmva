@@ -35,6 +35,10 @@ ULPS = 4
 NEAR = 1e-10
 
 
+#: The gain no cut has been found with. A cut may lose, by the rounding of what it gains.
+NO_CUT = -1.0
+
+
 def running_sum(values: Any) -> float:
     """The sum of ``values`` added up one after another, as a loop adds them."""
     return float(np.add.accumulate(values)[-1]) if len(values) else 0.0
@@ -218,10 +222,27 @@ def _fit_target(row: dict[str, Any], sample: Sample, total: float, pieces: int) 
         running_sum([accumulate(0.0, heads[share], sample.target[share]) for share in shares])
         for heads in (sample.weights, product)
     )
-    row["response"] = first / total
+    _respond(row, first, second, total)
+
+
+def _respond(row: dict[str, Any], first: float, second: float, total: float) -> None:
+    """The response of a node whose target's sum is ``first``, and its square's ``second``.
+
+    ``BuildTree`` sums them event by event; ``TrainNodeFast``, if it finds a cut, gives the
+    node what its first variable's bins add up to, which is rounded otherwise.
+    """
+    row["response"], row["rms"] = first / total, 0.0
     mean, square = first / total * first / total, second / total
     if not _almost_equal(square, mean, np.float64):
         row["rms"] = np.sqrt(square - mean)
+
+
+def _respond_by_bins(
+    row: dict[str, Any], binned: Binned, sample: Sample, shares: list[slice], total: float
+) -> None:
+    """The response a node is given once it has a cut: what the first variable's bins sum to."""
+    sums = _fused_sums(binned, sample, shares, 1) if CONTRACTS else binned.sums
+    _respond(row, float(sums["t"][0, -1]), float(sums["t2"][0, -1]), total)
 
 
 def _almost_equal(x: Any, y: Any, kind: Any) -> Any:
@@ -288,10 +309,12 @@ def _best_cut(
     binned = _binned(made.plan, sample, np.flatnonzero(use), (low, high), shares)
     gains = _gains(made, binned, len(sample), totals)
     if made.plan.separation is None and CONTRACTS and _undecided(binned, gains):
-        _fused_sums(binned, sample, shares)
+        binned.sums.update(_fused_sums(binned, sample, shares, len(binned.variables)))
         gains = _gains(made, binned, len(sample), totals)
     at = int(np.argmax(gains))
     gain = float(gains.flat[at])
+    if made.plan.separation is None and gain > NO_CUT:
+        _respond_by_bins(row, binned, sample, shares, sum(totals))
     return _written(made, row, binned, (*divmod(at, gains.shape[1]), gain), totals)
 
 
@@ -302,9 +325,9 @@ def _written(
     best: tuple[int, int, float],
     totals: tuple[float, float],
 ) -> float:
-    """The best cut put into the node, unless it loses; its gain."""
+    """The best cut put into the node, if there is one; its gain."""
     place, cut, gain = best
-    if gain < 0:
+    if gain <= NO_CUT:
         return 0.0
     row["var"], row["cut"] = int(binned.variables[place]), float(binned.cuts[place, cut])
     total = totals[0] + totals[1]
@@ -376,19 +399,21 @@ def _sum_bins(binned: Binned, name: str, of: Any, weights: Any, shares: list[sli
     binned.sums[name] = np.add.accumulate(cells.reshape(size, wide), axis=1)
 
 
-def _fused_sums(binned: Binned, sample: Sample, shares: list[slice]) -> None:
-    """The target's sums again, each product added with one rounding as the machine adds it."""
-    size, wide = len(binned.variables), binned.cuts.shape[1] + 1
+def _fused_sums(binned: Binned, sample: Sample, shares: list[slice], size: int) -> dict[str, Any]:
+    """The target's sums again for the first ``size`` variables, each product added with one
+    rounding as the machine adds it."""
+    wide, found = binned.cuts.shape[1] + 1, {}
     product = sample.weights * sample.target
     for name, heads in (("t", sample.weights), ("t2", product)):
         cells = np.zeros(size * wide)
         for share in shares:
             summed, target = np.zeros(size * wide), np.repeat(sample.target[share], size)
             accumulate_at(
-                summed, binned.bins[share].ravel(), np.repeat(heads[share], size), target
+                summed, binned.bins[share, :size].ravel(), np.repeat(heads[share], size), target
             )
             cells += summed
-        binned.sums[name] = np.add.accumulate(cells.reshape(size, wide), axis=1)
+        found[name] = np.add.accumulate(cells.reshape(size, wide), axis=1)
+    return found
 
 
 def _undecided(binned: Binned, gains: Any) -> bool:
@@ -396,11 +421,12 @@ def _undecided(binned: Binned, gains: Any) -> bool:
 
     Cuts of one variable with no event between them part the events alike and sum them
     alike, so the first is always taken; any other cut as good as the best to within
-    :data:`NEAR` is one the rounding of the sums may put before it.
+    :data:`NEAR` is one the rounding of the sums may put before it. So is every cut where
+    none gains: there the target is the same throughout, and the gains are rounding alone.
     """
     best = float(gains.max())
     if best <= 0:
-        return False
+        return True
     places, cuts = np.nonzero(gains >= best * (1 - NEAR))
     held = (binned.sums["ns"] + binned.sums["nb"])[places, cuts]
     return bool(np.any(places != places[0]) or np.any(held != held[0]))
@@ -420,7 +446,7 @@ def _gains(made: Grown, binned: Binned, size: int, totals: tuple[float, float]) 
         gain = _variance_gain(s + b, sums["t"], sums["t2"], totals[0] + totals[1], *ends)
     else:
         gain = _class_gain(SEPARATIONS[made.plan.separation], s, b, *totals)
-    return np.where(allowed & ~np.isnan(gain), gain, -1.0)
+    return np.where(allowed & ~np.isnan(gain), gain, NO_CUT)
 
 
 def _class_gain(index: Any, s: Any, b: Any, total_s: float, total_b: float) -> Any:

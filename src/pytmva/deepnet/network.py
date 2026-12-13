@@ -35,6 +35,7 @@ class DeepNetwork:
         """Every layer's weights drawn from ``random`` as ``WeightInitialization`` says."""
         letter = INITIALISATIONS.get(how.upper(), "F")
         for layer in self.layers:
+            layer.random = random
             layer.initialise(lambda rows, columns: _drawn(letter, random, rows, columns))
 
     def forward(self, x: Any, training: bool = False) -> Any:
@@ -128,7 +129,7 @@ def _near(random: TRandom3, spread: float) -> float:
 def from_xml(node: Any) -> DeepNetwork:
     """``ReadWeightsFromXML``: the network a ``<Weights>`` element holds."""
     shape = tuple(int(node.get(f"Input{side}")) for side in ("Depth", "Height", "Width"))
-    functions = {"S": "sigmoid", "T": "softmax"}
+    functions = {"S": "sigmoid", "M": "softmax", "T": "softmax"}
     made = DeepNetwork([], shape, functions.get(str(node.get("OutputFunction")), "linear"))  # type: ignore[arg-type]
     for element in node:
         last = made.layers[-1] if made.layers else None

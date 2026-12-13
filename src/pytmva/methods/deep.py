@@ -31,7 +31,7 @@ LOSSES = {
     "MUTUALEXCLUSIVE": ("softmax", "M"),
 }
 #: The letter of the function the output is put through.
-OUTPUTS = {"sigmoid": "S", "softmax": "T", "linear": "I"}
+OUTPUTS = {"sigmoid": "S", "softmax": "M", "linear": "I"}
 #: How many events a network read from its file is put to at once - ``GetMvaValues``' default,
 #: the file not saying what it was trained with - and how many if it has so many inputs.
 BATCH, FEWER, MANY_INPUTS = 1000, 100, 1000

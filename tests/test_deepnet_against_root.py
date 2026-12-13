@@ -11,8 +11,9 @@ import numpy as np
 import pytest
 
 from pytmva import Types
+from pytmva.log import CONFIG
 from test_against_root import answers
-from trees import VARIABLES, multiclass_loader, regression_loader, trained
+from trees import VARIABLES, multiclass_loader, regression_loader, trained, written
 
 #: How the weights start, the events' shape, the layers, the training, and ROOT's answers.
 CLASSIFIERS = [
@@ -168,6 +169,7 @@ def test_a_deep_network_of_several_classes_answers_what_roots_does(
     trained(Types.kDL, booked, multiclass_loader(), "Multiclass")
     found = answers("EvaluateMulticlass", VARIABLES)
     assert found == pytest.approx(np.array(expected), rel=FLOAT_REL)
+    assert 'OutputFunction="M"' in written("weights.xml")
 
 
 def test_dense_layers_alone_are_trained_in_tmvas_batches_from_its_first_weights():
@@ -210,3 +212,21 @@ def test_a_regression_by_dense_layers_alone_takes_its_target_back_through_the_ga
     assert answers("EvaluateRegression", VARIABLES[:2]) == pytest.approx(
         [1.44833446, -0.607757807, 5.78653622, -9.20665646], rel=1e-5
     )
+
+
+@pytest.mark.parametrize(
+    ("threads", "expected"),
+    [
+        (1, [0.47149771451950073, 0.59729278087615967, 0.68811541795730591, 0.75883889198303223]),
+        (4, [0.52290934324264526, 0.61805576086044312, 0.68284189701080322, 0.73464846611022949]),
+    ],
+)
+def test_inputs_are_dropped_by_the_numbers_roots_threads_draw(monkeypatch, threads, expected):
+    monkeypatch.setattr(CONFIG, "threads", lambda: threads)
+    trained(
+        Types.kDL,
+        "RandomSeed=7:ValidationSize=40:Layout=TANH|64,TANH|64,LINEAR:VarTransform=N:"
+        "TrainingStrategy=BatchSize=40,MaxEpochs=5,TestRepetitions=1,LearningRate=1e-2,"
+        "DropConfig=0.2+0.5+0.5",
+    )
+    assert answers("EvaluateMVA", VARIABLES) == pytest.approx(expected, rel=1e-5)

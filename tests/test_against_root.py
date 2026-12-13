@@ -10,6 +10,7 @@ methods are trained rounding as that ROOT did, whatever machine the tests are ru
 from __future__ import annotations
 
 import array
+import re
 
 import numpy as np
 import pytest
@@ -25,6 +26,7 @@ from trees import (
     negative_loader,
     regression_loader,
     trained,
+    written,
 )
 
 CLASSIFIERS = [
@@ -328,3 +330,30 @@ def test_each_thread_sums_the_events_it_is_given_before_they_are_summed_together
     # Added to the first of them one by one, the others are lost.
     assert growing._totals(sample, 1) == (1e16, 0.0)
     assert growing._totals(sample, 2) == (1e16 + 4.0, 0.0)
+
+
+def test_a_node_whose_target_is_the_same_throughout_names_the_cut_root_names():
+    trained(
+        Types.kBDT,
+        "NTrees=30:MaxDepth=4:MinNodeSize=1%:BoostType=Grad:"
+        "RegressionLossFunctionBDTG=AbsoluteDeviation:Shrinkage=0.3",
+        regression_loader(),
+        "Regression",
+    )
+    assert answers("EvaluateRegression", VARIABLES[:2]) == pytest.approx(
+        [21.8450298, 9.28736782, 6.37112904, 14.9402895], rel=1e-6
+    )
+    nodes = re.findall(r'<Node [^>]*IVar="(-?\d)"[^>]*>', written("weights.xml"))
+    # 278 nodes are cut, and three leaves have a cut that gains them nothing.
+    assert len(nodes) == 586 and len(nodes) - nodes.count("-1") == 281
+
+
+@pytest.mark.parametrize("fused", [True, False])
+def test_where_no_cut_gains_the_rounding_of_the_sums_picks_one(monkeypatch, fused):
+    monkeypatch.setattr(growing, "CONTRACTS", fused)
+    rng = np.random.default_rng(2)
+    values, weights = rng.normal(size=(60, 2)).astype(np.float32), rng.uniform(0.5, 1.5, 60)
+    sample = growing.Sample(values, np.ones(60, bool), weights, np.full(60, 0.33845499157905579))
+    tree, _ = growing.grow(growing.Plan(separation=None, max_depth=1), sample)
+    assert tree.var[0] == 1 and tree.response[0] == np.float32(0.33845499157905579)
+    assert tree.rms[0] == 0.0
