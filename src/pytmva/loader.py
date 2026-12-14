@@ -17,6 +17,7 @@ import numpy as np
 from .building import create_dataset
 from .dataset import MAX_TREE_TYPE, TESTING, TRAINING, DataSet, DataSetInfo
 from .log import Logger
+from .options import keywords
 from .reading import TreeInput
 from .variables import FLOAT_MAX, VariableInfo
 
@@ -261,6 +262,7 @@ class DataLoader:
             self.info.SetWeightExpression("__weight", name)
         self._event_trees = {}
 
+    @keywords
     def PrepareTrainingAndTestTree(self, *args: Any) -> None:
         """``(cut, options)``, ``(sigcut, bkgcut, options)``, or the numbers-of-events forms."""
         self._from_event_trees()

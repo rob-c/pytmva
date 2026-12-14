@@ -13,10 +13,16 @@ leaves out is the class's default exactly as in TMVA.
 
 from __future__ import annotations
 
+import functools
+import inspect
 import re
-from typing import Any
+from collections.abc import Callable
+from typing import Any, TypeVar
 
-__all__ = ["Options", "truth"]
+__all__ = ["Options", "keywords", "spelled", "truth"]
+
+#: What a call decorated by :func:`keywords` returns, which the decoration leaves as it was.
+Returned = TypeVar("Returned")
 
 #: Where a number starts in an option's value: its digits, its point and its exponent.
 _LEADING_NUMBER = re.compile(r"[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?")
@@ -30,6 +36,32 @@ def truth(text: Any) -> bool:
     if isinstance(text, bool):
         return text
     return str(text).strip().lower() in TRUE_WORDS
+
+
+def spelled(settings: dict[str, Any]) -> str:
+    """Settings written as Python has them, as an option string: ``{"V": False, "Color": True,
+    "NTrees": 100}`` is ``"!V:Color:NTrees=100"``."""
+    return ":".join(
+        (name if value else f"!{name}") if isinstance(value, bool) else f"{name}={value}"
+        for name, value in settings.items()
+    )
+
+
+def keywords(call: Callable[..., Returned]) -> Callable[..., Returned]:
+    """Let ``call``, whose last argument is an option string, take the options as keywords.
+
+    ``Factory("job", file, V=False, ROC=True)`` is ``Factory("job", file, "!V:ROC")``, as
+    PyROOT has it. A keyword that is a parameter's own name is that parameter, given after
+    the ones before it.
+    """
+    named = inspect.signature(call).parameters
+
+    @functools.wraps(call)
+    def taking(*args: Any, **given: Any) -> Returned:
+        own = [given.pop(name) for name in named if name in given]
+        return call(*args, *own, *([spelled(given)] if given else []))
+
+    return taking
 
 
 def _leading(value: Any) -> str:

@@ -20,7 +20,7 @@ from .cvresults import CrossValidationFoldResult, CrossValidationResult, MethodI
 from .dataset import DataSet, Events
 from .factory import Factory, _method_name
 from .log import Logger
-from .options import Options
+from .options import Options, keywords
 
 if TYPE_CHECKING:
     from .factory import Booked
@@ -62,6 +62,7 @@ def _factory_options(options: Options) -> str:
 class CrossValidation:
     """``CrossValidation(job, loader, outputFile, options)`` - or ``(job, loader, options)``."""
 
+    @keywords
     def __init__(self, job: Any, loader: Any, *args: Any) -> None:
         target, text = (None, args[0]) if len(args) == 1 else (*args, None, "")[:2]
         if isinstance(target, str):
