@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pytmva"
-version = "1.2.6"
+version = "1.3.0"
 description = "Pure-Python TMVA multivariate analysis framework (Fisher, BDT, kNN, MLP, Likelihood, XML/SOFIE weights)"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -26,8 +26,8 @@ dependencies = [
     "pymaths @ git+https://github.com/rob-c/pymaths@v2.2.0",
     "pyformula @ git+https://github.com/rob-c/pyformula@v1.1.2",
     "pyhist @ git+https://github.com/rob-c/pyhist@v2.2.0",
-    "pyfit @ git+https://github.com/rob-c/pyfit@v1.2.1",
-    "pycanvas @ git+https://github.com/rob-c/pycanvas@v1.2.6",
+    "pyfit @ git+https://github.com/rob-c/pyfit@v1.2.2",
+    "pycanvas @ git+https://github.com/rob-c/pycanvas@v1.3.0",
 ]
 
 [project.optional-dependencies]
