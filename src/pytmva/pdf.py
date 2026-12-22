@@ -117,8 +117,20 @@ def _three(ys: Any, factors: Any) -> Any:
 
 
 def _bin_of(xs: Any, x: Any) -> Any:
-    """The last point at or below each ``x``, clamped to the points: ``TSpline::Eval``'s search."""
-    return np.clip(np.searchsorted(xs, x, side="right") - 1, 0, len(xs) - 1)
+    """The last point at or below each ``x``, clamped to the points: ``TSpline::Eval``'s search.
+
+    It is ``std::lower_bound`` from the last point down, halved here as there: where the points
+    are not in order, as the efficiencies of cuts on another sample are not, which one is found
+    depends on those looked at.
+    """
+    backwards, x = np.asarray(xs)[::-1], np.asarray(x)
+    low, high = np.zeros(x.shape, dtype=np.int64), np.full(x.shape, len(backwards))
+    while np.any(low < high):
+        middle = (low + high) // 2
+        above = (low < high) & (backwards[np.minimum(middle, len(backwards) - 1)] > x)
+        high = np.where(above | (low >= high), high, middle)
+        low = np.where(above, middle + 1, low)
+    return np.clip(len(backwards) - low - 1, 0, len(backwards) - 1)
 
 
 def spline2(xs: Any, ys: Any, x: Any) -> Any:
@@ -171,8 +183,12 @@ def interpolate(
 class PDF:
     """One density: the original histogram, its smoothed copy, and the fine histogram read back."""
 
-    def __init__(self, name: str, spec: PDFSettings, normalise: bool = True) -> None:
+    def __init__(
+        self, name: str, spec: PDFSettings, normalise: bool = True, estimates: bool = True
+    ) -> None:
         self.name = name
+        #: Was it declared with the options of a kernel estimate, whether it is one or not?
+        self.estimates = estimates
         self.spec = spec
         self.normalise = normalise
         self.log = Logger(name)
@@ -285,10 +301,10 @@ class PDF:
             MinNSmooth=low,
             MaxNSmooth=high,
             InterpolMethod=INTERPOLATIONS.get(self.spec.interpolation, 2),
-            KDE_type=1,
+            KDE_type=int(self.estimates),
             KDE_iter=1,
             KDE_border=1,
-            KDE_finefactor=number(1.0),
+            KDE_finefactor=number(float(self.estimates)),
         )
         axis = self.original.axes[0]
         contents = hists.bins(self.original)[1:-1]

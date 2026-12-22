@@ -19,7 +19,9 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
+from pymaths.contraction import accumulate, accumulate_at, fmuladd
 
+from . import hists
 from .foamcells import Cells
 from .hooks import TRandom3
 from .log import Logger
@@ -91,6 +93,10 @@ class Density:
         return marked / (total + 0.1) * inverse, count * inverse
 
 
+#: What ``PDEFoam`` seeds the generator with that a foam is explored by.
+SEED = 4356
+
+
 class Foam(Cells):
     """A foam being grown, and the cells it has grown."""
 
@@ -102,8 +108,14 @@ class Foam(Cells):
         self.samples, self.nbin = int(options["nSampl"]), int(options["nBin"])
         self.per_bin, self.nmin = 10000, int(options["Nmin"])
         self.max_depth = int(options["MaxDepth"])
-        self.random = TRandom3(4356)
+        self.random = TRandom3(SEED)
         self.log = Logger(name)
+        #: The class or the target the foam is of and the variables' expressions, which are
+        #: written with it.
+        self.number, self.variables = 0, [""] * self.dim
+        self.original_weights = False
+        #: The cell explored last: where its points were in it, and the weight of each.
+        self.explored: tuple[Any, Any] = np.zeros((0, self.dim)), np.zeros(0)
 
     def grow(self) -> None:
         """``Create``: the root explored, then the cell of largest driver cut until done."""
@@ -116,6 +128,17 @@ class Foam(Cells):
                 break
             self.divide(chosen)
         self.elements[:] = 0.0
+
+    def edges(self) -> list[Any]:
+        """``fHistEdg``: the weights of the cell explored last, along each of its edges."""
+        alpha, weights = self.explored
+        made = []
+        for k in range(self.dim):
+            name, title = f"{self.name}_HistEdge_{k}", f"Edge Histogram No. {k}"
+            histogram = hists.book(name, title, self.nbin, 0.0, 1.0, kind="D")
+            histogram.fill(alpha[:, k], weight=weights)
+            made.append(histogram)
+        return made
 
     def peek(self) -> int:
         """``PeekMax``: the active cell of largest driver that may yet be cut."""
@@ -158,9 +181,8 @@ class Foam(Cells):
         posi, size = self.hcub(cell)
         alpha = np.asarray(self.random.rndm(self.samples * self.dim), dtype=np.float64)
         alpha = alpha.reshape(self.samples, self.dim)
-        points = (alpha * size + posi).astype(f32).astype(np.float64)
-        spans = self.xmax - self.xmin
-        points = (points * spans + self.xmin).astype(f32).astype(np.float64)
+        points = fmuladd(alpha, size, posi).astype(f32).astype(np.float64)
+        points = fmuladd(points, self.xmax - self.xmin, self.xmin).astype(f32).astype(np.float64)
         value, events = self.density(points)
         return alpha, value, events
 
@@ -170,16 +192,16 @@ class Foam(Cells):
         old_intg, old_driv, old_total = self.intg[cell], self.driv[cell], self.elements[cell, 0]
         alpha, value, events = self._sample(cell)
         weights = dx * value
+        self.explored = alpha, weights
         bins = np.minimum((alpha * self.nbin).astype(int), self.nbin - 1)
-        squares = np.stack(
-            [
-                np.bincount(bins[:, k], weights * weights, minlength=self.nbin)
-                for k in range(self.dim)
-            ]
-        )
+        squares = np.zeros((self.dim, self.nbin))
+        for k in range(self.dim):
+            accumulate_at(squares[k], bins[:, k], weights, weights)
         total = _sequential(events) * dx / self.samples
         count = float(len(weights))
-        sums = (_sequential(weights), _sequential(weights * weights), count)
+        sums = (_sequential(weights), accumulate(0.0, weights, weights), count)
+        if cell == 0 and sums[0] <= 0:
+            self._found_nothing(sums[0])
         best, xbest = self.varedu(sums, np.sqrt(squares) ** 2)
         intg = sums[0] / (count + 0.000001)
         driv = np.sqrt(sums[1] / count) - intg
@@ -187,10 +209,19 @@ class Foam(Cells):
         self.intg[cell], self.driv[cell], self.elements[cell, 0] = intg, driv, total
         parent = self.parent[cell]
         while parent >= 0:
-            self.intg[parent] += intg - old_intg
-            self.driv[parent] += driv - old_driv
-            self.elements[parent, 0] += total - old_total
+            self.intg[parent] = self.intg[parent] + intg - old_intg
+            self.driv[parent] = self.driv[parent] + driv - old_driv
+            self.elements[parent, 0] = self.elements[parent, 0] + total - old_total
             parent = self.parent[parent]
+
+    def _found_nothing(self, found: float) -> None:
+        """What ``Explore`` says of a root cell that no event, or less than none, was found in."""
+        if found == 0:
+            raise self.log.fatal(
+                "No events were found during exploration of root cell.  Please check PDEFoam "
+                "parameters nSampl and VolFrac."
+            )
+        self.log.warning("Negative number of events found during exploration of root cell")
 
     def varedu(self, sums: tuple[float, float, float], squares: Any) -> tuple[int, float]:
         """``Varedu``: the variable and edge whose cut most reduces the weights' spread."""

@@ -134,11 +134,15 @@ class Method:
         self.n_train = 0
         #: The loader the method was booked with, which the Factory sets.
         self.loader: Any = None
+        #: Has the Factory a file for what a training leaves beside its weights?
+        self.has_output = False
         #: The training events before any transformation, for a method that transforms per class.
         self.raw_train: Events | None = None
         self.option_values = {
             name: _typed(d, self.options, name) for name, d in self.all_defaults().items()
         }
+        if self.option_values.get("V"):  # which overrides the level, whatever that was set to
+            self.option_values["VerbosityLevel"] = "Verbose"
         self.process_options()
 
     @classmethod
@@ -203,15 +207,15 @@ class Method:
 
     def setup(self) -> None:
         """``ProcessBaseOptions``: the transformations the method's ``VarTransform`` names."""
-        declared = {name.lower(): name for name in self.all_defaults()}
         for name, before in self.options.repeated:
-            # ``ParseOptions`` names the option as it was declared, not as it was written.
-            spelled = declared.get(name, name)
-            self.log.warning(f"Value for option {spelled} was previously set to {before}")
+            # ``OptionBase::GetName`` is in lower case, however the option was declared or written.
+            self.log.warning(f"Value for option {name} was previously set to {before}")
         self.handler.create(str(self.opt("VarTransform")), self.log)
 
     #: How often ``GetMvaValues`` says which sample it evaluates: twice, but once for a Category.
     evaluation_headers: ClassVar[int] = 2
+    #: Does ``GetMvaValues`` transform a sample's events all at once, saying what came of them?
+    collects: ClassVar[bool] = False
     #: Does booking the method build the data set, as ``LD``'s ``ProcessOptions`` does?
     needs_data: ClassVar[bool] = False
 
@@ -219,6 +223,9 @@ class Method:
         """What the method does once booked: build the data set, or say how it will train."""
         if self.needs_data and self.loader is not None:
             self.loader.dataset()
+
+    def evaluating(self, events: Events, kind: str) -> None:
+        """What ``GetMvaValues`` says before it evaluates a sample: of most methods nothing."""
 
     def train_on(self, events: Events) -> None:
         """Train on ``events``, put through the method's own transformations, and time it."""

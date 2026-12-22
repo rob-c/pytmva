@@ -109,9 +109,10 @@ class Normalize(Transform):
 
     def inverse_targets(self, targets: Any, nvar: int, cls: int | None = None) -> Any:
         low, high = self.which(cls)
-        low64 = low[nvar:].astype(np.float64)
-        high64 = high[nvar:].astype(np.float64)
-        return as_float((np.asarray(targets) + 1.0) * (high64 - low64) / 2.0 + low64)
+        low, high = (end[nvar:].astype(np.float32) for end in (low, high))
+        scale = (1.0 / (high - low).astype(np.float64)).astype(np.float32)
+        shifted = np.asarray(targets, dtype=np.float32) + np.float32(1)
+        return (low + shifted / (scale * np.float32(2))).astype(np.float64)
 
 
 class Decorrelate(Transform):

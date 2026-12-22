@@ -90,6 +90,9 @@ class TransformationHandler:
         self.transforms: list[Transform] = []
         self.log = Logger(f"TFHandler_{caller}")
         self.stats: tuple[Any, Any, Any, Any] | None = None
+        #: The class whose parameters are used where none is asked for, once a method that
+        #: transforms per class has set it; each transformation's own until then.
+        self.reference: int | None = None
 
     @property
     def name(self) -> str:
@@ -162,6 +165,7 @@ class TransformationHandler:
 
     def apply(self, events: Events, cls: int | None = None) -> Events:
         """``events`` through every transformation, with class ``cls``'s parameters if given."""
+        cls = self.reference if cls is None else cls
         for transform in self.transforms:
             events = self._through(transform, events, cls)
         return events

@@ -6,8 +6,12 @@ output is the weight of signal among its ``nkNN`` nearest training events
 over their total weight - or, for a regression, their weighted mean
 target. ``UseKernel`` weighs each neighbour by a Gaussian (``Kernel=Gaus``)
 or a polynomial (``Poln``) of its distance, as TMVA's formulas do, the
-query taken unscaled where TMVA takes it so. The neighbours are found by
-brute force in NumPy, which finds the same events a k-d tree finds.
+query taken unscaled where TMVA takes it so. TMVA looks for two more than
+``nkNN``, for the kernels to use in place of events no distance away, and
+:mod:`pytmva.neighbours` finds those its k-d tree finds.
+
+A regression's sums are ``Float_t`` ones, rounded after every neighbour:
+they are taken here one neighbour after another, for all events at once.
 """
 
 from __future__ import annotations
@@ -15,16 +19,19 @@ from __future__ import annotations
 from typing import Any, ClassVar
 
 import numpy as np
+from pymaths.contraction import fmuladd
+from pyrandom import libm
 
 from ..dataset import Events
 from ..log import Logger
 from ..method import CLASSIFICATION, REGRESSION, Method
+from ..neighbours import Neighbourhood
 from ..xmlfile import Node, children, floats, number
 
 __all__ = ["MethodKNN", "scale_widths"]
 
-#: How many query events are compared with the training events at once.
-CHUNK = 512
+#: How many more neighbours than it was asked for TMVA looks for.
+SPARE = 2
 
 
 def scale_widths(values: Any, fraction: int) -> Any:
@@ -38,6 +45,27 @@ def scale_widths(values: Any, fraction: int) -> Any:
     if not len(first) or not len(last):
         return ordered[-1] - ordered[0]
     return ordered[last[0]] - ordered[first[0]]
+
+
+def _gaussian(scaled: Any, query: Any, used: Any, factor: float) -> Any:
+    """``GausKernel`` of each neighbour, as wide as ``getRMS`` finds the ``used`` ones spread."""
+    difference = (scaled - query[:, None, :]).astype(np.float64)
+    spread = np.zeros((len(query), query.shape[1]))
+    for place in range(used.shape[1]):
+        square = fmuladd(difference[:, place], difference[:, place], spread)
+        spread = np.where(used[:, place, None], square, spread)
+    sigma = abs(factor) * np.sqrt(spread / np.maximum(used.sum(axis=1), 1)[:, None])
+    sigma = np.where(sigma > 0, sigma, 1.0)[:, None, :]
+    terms = difference * difference / (2.0 * sigma * sigma)
+    return libm.exp(-np.cumsum(terms, axis=2)[:, :, -1])
+
+
+def _polynomial(distance: Any, used: Any) -> Any:
+    """``PolnKernel`` of each neighbour's distance over that of the furthest ``used`` one."""
+    furthest = np.where(used, distance, 0.0).max(axis=1, keepdims=True)
+    part = np.sqrt(distance) * (1.0 / np.sqrt(np.where(furthest > 0, furthest, 1.0)))
+    product = fmuladd(-(part * part), part, 1.0)
+    return np.where(part < 1.0, product * product * product, 0.0)
 
 
 class MethodKNN(Method):
@@ -59,7 +87,8 @@ class MethodKNN(Method):
 
     def process_options(self) -> None:
         self.k = max(int(self.opt("nkNN")), 1)
-        self.fraction = min(max(float(self.opt("ScaleFrac")), 0.0), 1.0)
+        # A ``Float_t``, whose hundredfold may be short of the whole percentage it was meant as.
+        self.fraction = float(np.float32(min(max(float(self.opt("ScaleFrac")), 0.0), 1.0)))
 
     def train(self, events: Events) -> None:
         self.log.header("<Train> start...")
@@ -78,7 +107,7 @@ class MethodKNN(Method):
     def _make(self) -> None:
         """``MakeKNN``: the training events scaled, and TMVA's account of the tree it builds."""
         self.log.info(f"Creating kd-tree with {len(self.values)} events")
-        self.scales = np.ones(self.values.shape[1], dtype=np.float32)
+        self.scales = np.ones(self.values.shape[1])
         percent = int(100.0 * self.fraction)
         if percent > 0:
             low, high = (100 - percent) // 2, 100 - (100 - percent) // 2
@@ -86,8 +115,10 @@ class MethodKNN(Method):
                 "Computing scale factor for 1d distributions: "
                 f"(ifrac, bottom, top) = ({percent}%, {low}%, {high}%)"
             )
-            self.scales = np.float32(scale_widths(self.values.astype(np.float64), percent))
-        self.scaled = (self.values / self.scales).astype(np.float32)
+            self.scales = np.asarray(scale_widths(self.values.astype(np.float64), percent))
+        self.scaled = self._scale(self.values)
+        depth = int(self.opt("BalanceDepth"))
+        self.neighbourhood = Neighbourhood(self.scaled, self.weights, depth)
         Logger("ModulekNN").header(
             f"Optimizing tree for {self.values.shape[1]} variables with {len(self.values)} values"
         )
@@ -96,48 +127,46 @@ class MethodKNN(Method):
             if count:
                 self.log.info(f"<Fill> Class {kind} has {count:>8d} events")
 
-    def _neighbours(self, values: Any) -> tuple[Any, Any]:
-        """The ``nkNN`` nearest training events of each query, and their squared distances."""
-        query = (np.asarray(values, dtype=np.float32) / self.scales).astype(np.float64)
-        train = self.scaled.astype(np.float64)
-        k = min(self.k, len(train))
-        found, distances = [], []
-        for start in range(0, len(query), CHUNK):
-            block = query[start : start + CHUNK]
-            squared = ((block[:, None, :] - train[None, :, :]) ** 2).sum(axis=2)
-            nearest = np.argpartition(squared, k - 1, axis=1)[:, :k]
-            near = np.take_along_axis(squared, nearest, axis=1)
-            order = np.argsort(near, axis=1, kind="stable")
-            found.append(np.take_along_axis(nearest, order, axis=1))
-            distances.append(np.take_along_axis(near, order, axis=1))
-        return np.concatenate(found), np.concatenate(distances)
+    def _scale(self, values: Any) -> Any:
+        """``Scale``: floats over the widths, which are doubles, rounded to floats again."""
+        return (np.asarray(values, dtype=np.float32) / self.scales).astype(np.float32)
 
     def _kernel(self, values: Any, index: Any, distance: Any) -> Any:
-        """Each neighbour's kernel weight, as ``GausKernel`` or ``PolnKernel`` gives it."""
+        """What multiplies each neighbour's weight: one, or the kernel's ``Gaus`` or ``Poln``."""
         if not self.opt("UseKernel"):
             return np.ones(index.shape)
+        # An event no distance away counts for neither kernel's width, and the spare ones may.
+        apart = distance > 0
+        used = apart & (np.cumsum(apart, axis=1) <= self.k)
         if str(self.opt("Kernel")) == "Poln":
-            radius = np.where(distance > 0, distance, 0).max(axis=1, keepdims=True)
-            scaled = np.sqrt(distance) / np.sqrt(np.where(radius > 0, radius, 1))
-            return np.where(scaled < 1, (1 - scaled**3) ** 3, 0.0)
-        raw = np.asarray(values, dtype=np.float64)[:, None, :]
-        difference = self.scaled.astype(np.float64)[index] - raw
-        counted = (distance > 0)[:, :, None]
-        spread = np.sqrt((difference**2 * counted).sum(axis=1) / np.maximum(counted.sum(axis=1), 1))
-        sigma = abs(float(self.opt("SigmaFact"))) * np.where(spread > 0, spread, 1.0)
-        return np.exp(-(difference**2 / (2.0 * sigma[:, None, :] ** 2)).sum(axis=2))
+            return _polynomial(distance.astype(np.float64), used)
+        raw = np.asarray(values, dtype=np.float32)
+        factor = float(np.float32(self.opt("SigmaFact")))
+        return _gaussian(self.scaled[index], raw, used, factor)
 
     def evaluate(self, values: Any) -> Any:
-        index, distance = self._neighbours(values)
-        weight = self._kernel(values, index, distance)
-        if self.opt("UseWeight"):
-            weight = weight * self.weights[index]
+        index, distance = self.neighbourhood.find(self._scale(values), self.k + SPARE)
+        near = index[:, : self.k]
         if self.analysis == REGRESSION:
-            found = (weight[:, :, None] * self.targets[index]).sum(axis=1) / weight.sum(axis=1)[
-                :, None
-            ]
-            return self.handler.inverse_targets(found)
-        return (weight * (self.types[index] == 1)).sum(axis=1) / weight.sum(axis=1)
+            return self.handler.inverse_targets(self._regression(near))
+        weight = np.ones(near.shape)
+        if self.opt("UseWeight"):
+            weight = self.weights[near] * self._kernel(values, index, distance)[:, : self.k]
+        signal = np.where(self.types[near] == 1, weight, 0.0)
+        total = np.cumsum(weight, axis=1)[:, -1]
+        if not (total > 0).all():
+            raise self.log.fatal("kNN result total weight is not positive")
+        return np.cumsum(signal, axis=1)[:, -1] / total
+
+    def _regression(self, near: Any) -> Any:
+        """``GetRegressionValues``: the mean target, which the kernel has no say in."""
+        weight = self.weights[near] if self.opt("UseWeight") else np.ones(near.shape)
+        found = np.zeros((len(near), self.targets.shape[1]), dtype=np.float32)
+        for place in range(near.shape[1]):
+            target = self.targets[near[:, place]].astype(np.float64)
+            total = fmuladd(target, weight[:, place, None], found.astype(np.float64))
+            found = total.astype(np.float32)
+        return (found / np.cumsum(weight, axis=1)[:, -1:]).astype(np.float32)
 
     def add_weights(self, node: Node) -> None:
         weights = node.add(

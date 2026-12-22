@@ -63,12 +63,15 @@ class CutTable:
     effb: Any = field(init=False)
     lower: Any = field(init=False)
     upper: Any = field(init=False)
+    #: How often a bin has been set: once each to begin with, and for every box kept since.
+    entries: int = field(init=False)
 
     def __post_init__(self) -> None:
         """Every bin empty - a background efficiency of -0.1 - and its cuts at 0."""
         self.effb = np.full(self.nbins, -0.1)
         self.lower = np.zeros((self.nbins, self.nvar))
         self.upper = np.zeros((self.nbins, self.nvar))
+        self.entries = self.nbins
 
     def bins(self, effs: Any) -> Any:
         """``FindBin`` of each signal efficiency, from 1."""
@@ -83,28 +86,17 @@ class CutTable:
 
     def offer(self, effs: Any, effb: Any, lower: Any, upper: Any) -> None:
         """Each box, in order, kept where its background efficiency beats its bin's."""
-        where = self.bins(effs)
-        for row in range(len(effs)):
-            index = where[row] - 1
-            if 0 <= index < self.nbins and (self.effb[index] < 0 or self.effb[index] > effb[row]):
-                self.effb[index] = effb[row]
-                self.lower[index], self.upper[index] = lower[row], upper[row]
-
-    def offer_batch(self, effs: Any, effb: Any, lower: Any, upper: Any) -> None:
-        """:meth:`offer` for many boxes: each bin's first box of its least background efficiency."""
         where = self.bins(effs) - 1
-        valid = (where >= 0) & (where < self.nbins)
-        rows = np.flatnonzero(valid)
-        if not len(rows):
-            return
-        order = np.lexsort((rows, effb[rows], where[rows]))
-        ranked = rows[order]
-        first = np.concatenate(([True], where[ranked][1:] != where[ranked][:-1]))
-        for row in ranked[first]:
-            index = where[row]
-            if self.effb[index] < 0 or self.effb[index] > effb[row]:
-                self.effb[index] = effb[row]
-                self.lower[index], self.upper[index] = lower[row], upper[row]
+        for index in np.unique(where[(where >= 0) & (where < self.nbins)]):
+            rows = np.flatnonzero(where == index)
+            known = np.inf if self.effb[index] < 0 else self.effb[index]
+            least = np.minimum.accumulate(np.concatenate(([known], effb[rows])))
+            better = rows[least[1:] < least[:-1]]
+            if len(better):
+                self.entries += len(better)
+                best = better[-1]
+                self.effb[index] = effb[best]
+                self.lower[index], self.upper[index] = lower[best], upper[best]
 
 
 def draw_mc(intervals: list[Interval], samples: int, seed: int) -> Any:

@@ -19,13 +19,26 @@ __all__ = [
     "auto_axis",
     "book",
     "book_edges",
+    "book_empty",
     "bins",
     "centers",
     "filled",
     "find_bin",
+    "matrix",
     "renamed",
     "set_bins",
 ]
+
+
+def matrix(name: str, values: Any, entries: int) -> Histogram:
+    """``TH2F(name, name, rows, 0, rows, columns, 0, columns)``, its bins set
+    by so many calls of ``SetBinContent``."""
+    rows, columns = values.shape
+    axes = ((count, 0.0, float(count)) for count in (rows, columns))
+    made = Histogram.book(name, *axes, title=name, kind="F")
+    cells = np.zeros((rows + 2, columns + 2))
+    cells[1:-1, 1:-1] = values
+    return set_bins(made, cells.reshape(-1, order="F"), entries=entries)
 
 
 def auto_axis(nbins: int, low: float, high: float, values: Any) -> tuple[int, float, float]:
@@ -46,6 +59,15 @@ def auto_axis(nbins: int, low: float, high: float, values: Any) -> tuple[int, fl
 def book(name: str, title: str, nbins: int, low: float, high: float, kind: str = "F") -> Histogram:
     """``TH1F(name, title, nbins, low, high)``, or its ``TH1D`` for ``kind="D"``."""
     return Histogram.book(name, (int(nbins), float(low), float(high)), title=title, kind=kind)
+
+
+def book_empty(name: str, title: str, nbins: int, low: int, high: int) -> Histogram:
+    """``TH1F`` as :func:`book` makes it, but for no bins ROOT's one bin with no width."""
+    if nbins > 0:
+        return book(name, title, nbins, low, high)
+    made = book(name, title, 1, low, low + 1)
+    made._core["fXaxis"]["fXmax"] = float(high)
+    return made
 
 
 def book_edges(name: str, title: str, edges: Any, kind: str = "F") -> Histogram:

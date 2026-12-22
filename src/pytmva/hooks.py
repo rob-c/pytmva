@@ -14,12 +14,15 @@ __all__ = [
     "use_io_hooks",
     "use_plugin_require",
     "use_formula_hooks",
+    "use_random",
+    "global_random",
     "require_plugin",
     "open_root",
     "create_root",
     "update_root",
     "spec_of",
     "obj_string",
+    "foam_writer",
     "compile_formula",
     "formula_casts",
     "formula_cast",
@@ -31,6 +34,9 @@ _CREATE_ROOT: Any = None
 _UPDATE_ROOT: Any = None
 _SPEC_OF: Any = None
 _OBJ_STRING: Any = None
+_WRITE_FOAMS: Any = None
+_GLOBAL_RANDOM: Any = None
+_OWN_RANDOM: Any = None
 _COMPILE_FORMULA: Any = _default_compile
 _FORMULA_CASTS: Any = _DEFAULT_CASTS
 _FORMULA_CAST: Any = _default_cast
@@ -68,9 +74,16 @@ def use_io_hooks(
     update: Any = None,
     spec_of: Any = None,
     obj_string: Any = None,
+    write_foams: Any = None,
 ) -> None:
-    """Install host ROOT file / TTree reader & writer callables."""
-    global _OPEN_ROOT, _CREATE_ROOT, _UPDATE_ROOT, _SPEC_OF, _OBJ_STRING
+    """Install host ROOT file / TTree reader & writer callables.
+
+    ``write_foams(path, foams)`` makes a file of grown foams as the objects TMVA streams; without
+    one each foam is a tree of its cells.
+    """
+    global _OPEN_ROOT, _CREATE_ROOT, _UPDATE_ROOT, _SPEC_OF, _OBJ_STRING, _WRITE_FOAMS
+    if write_foams is not None:
+        _WRITE_FOAMS = write_foams
     if open_root is not None:
         _OPEN_ROOT = open_root
     if create is not None:
@@ -114,6 +127,27 @@ def obj_string(*args: Any, **kwargs: Any) -> Any:
     if _OBJ_STRING is not None:
         return _OBJ_STRING(*args, **kwargs)
     return str(args[0]) if args else ""
+
+
+def foam_writer() -> Any:
+    """The host's writer of foams as TMVA's objects, or nothing where it has none."""
+    return _WRITE_FOAMS
+
+
+def use_random(provider: Any) -> None:
+    """Install what gives the session's generator, ROOT's ``gRandom``, at the time it is asked."""
+    global _GLOBAL_RANDOM
+    _GLOBAL_RANDOM = provider
+
+
+def global_random() -> Any:
+    """The session's generator: the host's, or one of this package's seeded as ROOT's is."""
+    global _OWN_RANDOM
+    if _GLOBAL_RANDOM is not None:
+        return _GLOBAL_RANDOM()
+    if _OWN_RANDOM is None:
+        _OWN_RANDOM = TRandom3(4357)
+    return _OWN_RANDOM
 
 
 def use_formula_hooks(

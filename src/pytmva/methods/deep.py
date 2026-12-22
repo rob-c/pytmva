@@ -1,11 +1,10 @@
-"""What ``MethodDL`` does with a layout that has more than dense layers in it.
-
-A network of dense layers alone is :mod:`..nettrain`'s; one with images, sequences or
-normalisation in it is :mod:`..deepnet`'s, built, trained, described and written here.
+"""What ``MethodDL`` does with its ``Layout``: the network of :mod:`..deepnet` it asks for,
+built, trained, described and written.
 """
 
 from __future__ import annotations
 
+import math
 import sys
 import time
 from typing import TYPE_CHECKING, Any
@@ -23,10 +22,8 @@ from .mlp import targets_of
 if TYPE_CHECKING:
     from .dl import MethodDL
 
-__all__ = ["Deep", "is_deep"]
+__all__ = ["Deep"]
 
-#: The kinds of layer that only :mod:`..deepnet` has.
-KINDS = ("CONV", "MAXPOOL", "BNORM", "RNN", "LSTM", "GRU")
 #: ``ErrorStrategy``: the loss it is, and the letter a network is described with.
 LOSSES = {
     "CROSSENTROPY": ("ce", "C"),
@@ -34,12 +31,10 @@ LOSSES = {
     "MUTUALEXCLUSIVE": ("softmax", "M"),
 }
 #: The letter of the function the output is put through.
-OUTPUTS = {"sigmoid": "S", "softmax": "T", "linear": "I"}
-
-
-def is_deep(layout: str) -> bool:
-    """Whether a ``Layout`` has a layer that is not a dense one or a change of shape."""
-    return any(layer.split("|")[0].strip() in KINDS for layer in layout.split(","))
+OUTPUTS = {"sigmoid": "S", "softmax": "M", "linear": "I"}
+#: How many events a network read from its file is put to at once - ``GetMvaValues``' default,
+#: the file not saying what it was trained with - and how many if it has so many inputs.
+BATCH, FEWER, MANY_INPUTS = 1000, 100, 1000
 
 
 class Deep:
@@ -152,7 +147,9 @@ class Deep:
     def read(self, node: Any) -> None:
         """The network a weight file holds, put through what its analysis puts it through."""
         read = from_xml(node)
-        read.output, read.batch = self.network.output, self.network.batch
+        read.output = self.network.output
+        if self.method.analysis == CLASSIFICATION:
+            read.batch = FEWER if math.prod(read.shape) > MANY_INPUTS else BATCH
         self.network = read
 
 

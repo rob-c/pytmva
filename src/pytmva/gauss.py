@@ -18,7 +18,7 @@ import numpy as np
 from . import errfunc, hists
 from .dataset import Events, as_float
 from .pdf import PDF, PDFSettings
-from .transforms import Transform
+from .transforms import Transform, samples
 
 __all__ = ["Gauss", "Uniform"]
 
@@ -51,9 +51,10 @@ def _edges(values: Any, weights: Any) -> list[float]:
     return edges
 
 
-def _cumulative(values: Any, weights: Any, index: int) -> PDF:
-    """One variable's cumulative distribution, as the ``Spline1`` density TMVA reads it by."""
-    name = f"Cumulative_Var{index}_cls0"
+def _cumulative(values: Any, weights: Any, index: int, cls: int) -> PDF:
+    """One variable's cumulative distribution of the events of one class, or of them all, as the
+    ``Spline1`` density TMVA reads it by."""
+    name = f"Cumulative_Var{index}_cls{cls}"
     histogram = hists.book_edges(name, name, _edges(values, weights))
     histogram.fill(np.asarray(values, dtype=np.float64), weight=np.asarray(weights))
     histogram.smooth(1)
@@ -62,7 +63,8 @@ def _cumulative(values: Any, weights: Any, index: int) -> PDF:
     cumulative = np.cumsum(positive) / float(np.sum(positive))
     hists.set_bins(histogram, np.concatenate(([0.0], cumulative, [0.0])))
     spec = PDFSettings(nsmooth=0, min_nsmooth=0, max_nsmooth=0, interpolation="Spline1")
-    return PDF(f"GaussTransform var{index} cls0", spec, normalise=False).build(histogram)
+    title = f"GaussTransform var{index} cls{cls}"
+    return PDF(title, spec, normalise=False, estimates=False).build(histogram)
 
 
 class Gauss(Transform):
@@ -74,10 +76,13 @@ class Gauss(Transform):
     def announce(self) -> str:
         return "Preparing the Gaussian transformation..."
 
-    def fit(self, events: Events) -> Any:
-        return [
-            _cumulative(events.values[:, index], events.weights, index)
-            for index in range(events.values.shape[1])
+    def prepare(self, events: Events, nclasses: int) -> None:
+        self.params = [
+            [
+                _cumulative(sample.values[:, index], sample.weights, index, cls)
+                for index in range(sample.values.shape[1])
+            ]
+            for cls, sample in enumerate(samples(events, nclasses))
         ]
 
     def apply(self, values: Any, cls: int | None = None) -> Any:

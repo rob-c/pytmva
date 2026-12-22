@@ -165,6 +165,8 @@ def _linear_terms(out: Stream, method: Any) -> None:
         return
     out.put(RULES_TITLE, what="linear terms", each="term")
     for index, coefficient in enumerate(method.lin_coef):
+        if not method.lin_ok[index]:
+            continue
         slope = out.number(coefficient * method.lin_norm[index])
         high, low = out.number(method.lin_dp[index]), out.number(method.lin_dm[index])
         out.put(f"   rval+={slope}*std::min( double({high}), ")

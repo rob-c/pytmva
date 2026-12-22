@@ -5,11 +5,10 @@ of the training weight in it; with two, the signal and background foams'
 densities give it; for several classes each class has its foam and the
 outputs are their softmax; for a regression a cell's value is its events'
 mean target, an empty cell taking its neighbours'. The foams are grown by
-:mod:`xrdroot.tmva.foam`, TMVA's algorithm draw for draw, and written as
-TMVA writes them to ``<weights>_foams.root`` - as a tree of cells per foam,
-which xrdroot reads back; TMVA's own foam files, which are ``PDEFoam``
-objects, xrdroot cannot read. The decision-tree cell splitting
-(``DTLogic``), the kernels and multi-target regression it does not have.
+:mod:`pytmva.foam`, TMVA's algorithm draw for draw, and kept beside the
+weights in ``<weights>_foams.root`` by :mod:`~pytmva.methods.pdefoamio`. The
+decision-tree cell splitting (``DTLogic``), the kernels and multi-target
+regression it does not have.
 """
 
 from __future__ import annotations
@@ -17,9 +16,11 @@ from __future__ import annotations
 from typing import Any, ClassVar
 
 import numpy as np
+from pymaths.contraction import fmuladd
 
 from ..dataset import Events
-from ..foam import Density, Foam, ranges
+from ..floats import class_shares
+from ..foam import DBL_EPSILON, Density, Foam, ranges
 from ..foamcells import Cells
 from ..log import color
 from ..method import CLASSIFICATION, MULTICLASS, REGRESSION, Method
@@ -28,6 +29,9 @@ from ..xmlfile import Node, children, number
 __all__ = ["MethodPDEFoam"]
 
 f32 = np.float32
+
+#: How far past a face of a cell its neighbour is looked for, a ``Float_t`` as TMVA has it.
+OFFSET = float(f32(1.0e-6))
 
 
 class MethodPDEFoam(Method):
@@ -78,13 +82,17 @@ class MethodPDEFoam(Method):
 
     # -- training -------------------------------------------------------------------------
 
-    def _grow(self, name: str, events: Events, kind: str, marks: Any, say: str) -> Foam:
+    def _grow(
+        self, name: str, events: Events, kind: str, marks: Any, say: str, number_: int = 0
+    ) -> Foam:
         values = np.asarray(events.values, dtype=np.float64)
         weights = np.asarray(events.weights, dtype=np.float32).astype(np.float64)
         box = ((self.xmax - self.xmin).astype(f32) * f32(self.opt("VolFrac"))).astype(np.float64)
         density = Density(values, weights, box, kind, marks)
         foam = Foam(name, self.xmin, self.xmax, density, self.option_values)
-        foam.log = self.log
+        foam.log, foam.number = self.log, number_
+        foam.variables = [info.expression for info in self.dsi.variables]
+        foam.original_weights = bool(self.opt("FillFoamWithOrigWeights"))
         self.log.info(say)
         foam.grow()
         self.log.info("Elapsed time: 0 sec                                 ")
@@ -93,9 +101,10 @@ class MethodPDEFoam(Method):
     def _fill(self, foam: Cells, events: Events, second: Any) -> None:
         """``FillFoamCells``: each event's weight added to its cell, and ``second`` beside it."""
         cells = foam.find(foam.to_unit(events.values, self.xmin, self.xmax))
-        weights = np.asarray(events.weights, dtype=np.float32).astype(np.float64)
-        np.add.at(foam.elements[:, 0], cells, weights)
-        np.add.at(foam.elements[:, 1], cells, weights * second)
+        weights = np.asarray(events.weights, dtype=np.float32)
+        np.add.at(foam.elements[:, 0], cells, weights.astype(np.float64))
+        products = weights * np.asarray(second, dtype=np.float32)  # rounded as a Float_t's is
+        np.add.at(foam.elements[:, 1], cells, products.astype(np.float64))
 
     def train(self, events: Events) -> None:
         self.xmin, self.xmax = ranges(events.values, self.opt("TailCut"))
@@ -122,6 +131,7 @@ class MethodPDEFoam(Method):
                     "discriminant",
                     mine,
                     f"Build up multiclass foam {number_}",
+                    number_,
                 )
                 self._discriminate(foam, events, mine)
                 self.foams.append(foam)
@@ -137,7 +147,12 @@ class MethodPDEFoam(Method):
             )
         if not self.separate:
             foam = self._grow(
-                "DiscrFoam", events, "discriminant", signal, "Build up discriminator foam"
+                "DiscrFoam",
+                events,
+                "discriminant",
+                signal,
+                "Build up discriminator foam",
+                self.dsi.GetSignalClassIndex(),
             )
             self._discriminate(foam, events, signal)
             self.foams = [foam]
@@ -170,9 +185,7 @@ class MethodPDEFoam(Method):
             return self.handler.inverse_targets(self._regression(values)[:, None])
         if self.analysis == MULTICLASS:
             found = np.stack([self._values(foam, values)[1][:, 0] for foam in self.foams], 1)
-            shifted = (found[:, None, :] - found[:, :, None]).astype(f32)
-            norm = (np.exp(shifted).sum(axis=2) - 1.0).astype(f32)
-            return (1.0 / (1.0 + norm)).astype(f32)
+            return class_shares(found, single=True)
         if self.separate:
             density = [self._densities(foam, values) for foam in self.foams]
             total = density[0] + density[1]
@@ -190,18 +203,24 @@ class MethodPDEFoam(Method):
         values = self.handler.apply(events).values
         if not self.separate:
             return self._values(self.foams[0], values)[1][:, 1]
-        signal, background = (self._densities(foam, values) for foam in self.foams[:2])
-        error_s = np.where(signal == 0, 1.0, np.sqrt(np.abs(signal)))
-        error_b = np.where(background == 0, 1.0, np.sqrt(np.abs(background)))
+        signal, background = (self._counts(foam, values) for foam in self.foams[:2])
+        with np.errstate(invalid="ignore"):  # the root of a count weighted below nothing
+            error_s = np.where(signal == 0, 1.0, np.sqrt(signal))
+            error_b = np.where(background == 0, 1.0, np.sqrt(background))
         total = np.where(signal + background == 0, 1.0, signal + background) ** 2
-        found = np.hypot(background / total * error_s, signal / total * error_b)
+        found = np.sqrt((background / total * error_s) ** 2 + (signal / total * error_b) ** 2)
         return np.where((signal > 1e-10) | (background > 1e-10), found, 1.0)
 
+    def _counts(self, foam: Cells, values: Any) -> Any:
+        """``GetCellValue(kValue)`` of a foam of events: the cell's count, as a ``Float_t``."""
+        return self._values(foam, values)[1][:, 0].astype(f32).astype(np.float64)
+
     def _densities(self, foam: Cells, values: Any) -> Any:
-        """``GetCellValue(kValue)`` of a foam of events: the cell's count over its volume."""
-        cells, found = self._values(foam, values)
+        """``GetCellValue(kValueDensity)`` of a foam of events: its count over its volume."""
+        cells = self._values(foam, values)[0]
         volume = np.array([foam.volume(int(c)) for c in cells])
-        return np.where(volume > 2.220446049250313e-16, found[:, 0] / volume, 0)
+        safe = np.where(volume > DBL_EPSILON, volume, np.inf)
+        return (self._counts(foam, values) / safe).astype(f32).astype(np.float64)
 
     def _regression(self, values: Any) -> Any:
         foam = self.foams[0]
@@ -291,7 +310,8 @@ def _finalise_discriminant(foam: Cells) -> None:
     n_bg = np.maximum(foam.elements[active, 1], 0.0)
     total = n_sig + n_bg
     safe = np.where(total > 0, total, 1.0)
-    error = np.sqrt((n_sig / safe**2) ** 2 * n_bg + (n_bg / safe**2) ** 2 * n_sig)
+    share_s, share_b = n_sig / (safe * safe), n_bg / (safe * safe)
+    error = np.sqrt(fmuladd(share_s * share_s, n_sig, share_b * share_b * n_bg))
     foam.elements[active, 0] = np.where(total > 0, n_sig / safe, 0.5)
     foam.elements[active, 1] = np.where(total > 0, error, 1.0)
 
@@ -310,7 +330,7 @@ def _neighbours(foam: Cells, point: Any, cell: int) -> float:
     posi, size = foam.hcub(cell)
     result, norm = f32(0.0), f32(0.0)
     for dim in range(foam.dim):
-        for edge in (posi[dim] - 1.0e-6, posi[dim] + size[dim] + 1.0e-6):
+        for edge in (posi[dim] - OFFSET, posi[dim] + size[dim] + OFFSET):
             moved = np.array(point, dtype=np.float32)
             moved[dim] = edge
             found = int(foam.find(moved[None, :].astype(np.float64))[0])

@@ -21,7 +21,7 @@ from .evaluation import ClassifierTest
 from .loader import DataLoader
 from .log import CONFIG, Logger, color
 from .method import CLASSIFICATION, MULTICLASS, REGRESSION, Method
-from .options import Options
+from .options import Options, keywords
 from .output import Output
 from .training import Training
 from .types import METHOD_NAMES
@@ -79,6 +79,7 @@ def _method_name(method: Any) -> str:
 class Factory(Training, Evaluating):
     """``TMVA::Factory(jobName, outputFile, options)`` - or ``(jobName, options)``, with no file."""
 
+    @keywords
     def __init__(self, job: Any, *args: Any) -> None:
         target, options = (None, args[0]) if len(args) == 1 else (*args, None, "")[:2]
         if isinstance(target, str):
@@ -131,6 +132,7 @@ class Factory(Training, Evaluating):
             )
         return self.analysis
 
+    @keywords
     def BookMethod(
         self, loader: DataLoader, method: Any, title: Any, options: Any = ""
     ) -> Method | None:

@@ -42,7 +42,9 @@ def evaluate_sample(method: Method, events: Events, kind: str, dataset: str) -> 
         header = (
             f"[{dataset}] : Evaluation of {method.name} on {kind} sample ({len(events)} events)"
         )
-        for _ in range(method.evaluation_headers):
+        method.log.header(header)
+        method.evaluating(events, kind)
+        if method.evaluation_headers > 1:
             method.log.header(header)
     else:
         method.log.info(f"Dataset[{dataset}] : Create results for {kind}")
@@ -162,12 +164,14 @@ class Training:
         return plots
 
     def _rank_inputs(self, identity: Any) -> None:
-        """``Ranking input variables (method unspecific)``: by separation, or as regressed."""
+        """``Ranking input variables (method unspecific)``: by separation, or as regressed.
+
+        ROOT heads the list even where there is nothing to rank by, as among several classes.
+        """
         rankings = (
             [("Separation", identity.separations)] if identity.separations else identity.rankings
         )
-        if rankings:
-            self.log.info("Ranking input variables (method unspecific)...")
+        self.log.info("Ranking input variables (method unspecific)...")
         for title, entries in rankings:
             print_ranking("IdTransformation", title, entries)
 
@@ -223,6 +227,7 @@ class Training:
         if method.opt("H"):
             print_help(method.log, method.type_name, method.name)
         train = dataset.train
+        method.has_output = not self.output.silent
         method.train_on(train)
         self.log.info(
             f"Elapsed time for training with {len(train)} events: "
@@ -271,7 +276,11 @@ class Training:
         method.log.info(
             f"Dataset[{method.dsi.name}] : Evaluation of {method.name} on training sample"
         )
-        item.extra["prob_train"] = np.asarray(method.proba(values, 0.5), dtype=np.float32)
+        # ``AddClassifierOutputProb`` asks for each output again, so that it is not the one kept
+        # in single precision.
+        item.extra["prob_train"] = np.asarray(
+            method.proba(item.train_values, 0.5), dtype=np.float32
+        )
         for pdf in pdfs:
             for histogram in (pdf.original, pdf.smoothed, pdf.fine):
                 self.output.write(where, histogram)

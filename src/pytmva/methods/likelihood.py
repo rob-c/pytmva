@@ -59,9 +59,14 @@ class MethodLikelihood(Method):
         )
 
     def _by_class(self, events: Events) -> tuple[Any, Any]:
-        """Each event's values transformed with the signal's, and the background's, parameters."""
+        """Each event's values transformed with the signal's, and the background's, parameters.
+
+        The background's are asked for last, and so are what the handler goes on with: the
+        variables plotted after an evaluation are transformed with them.
+        """
         signal = self.dsi.GetSignalClassIndex()
         background = 1 - signal
+        self.handler.reference = background
         return self.handler.apply(events, signal).values, self.handler.apply(
             events, background
         ).values

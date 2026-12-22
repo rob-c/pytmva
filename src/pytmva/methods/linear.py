@@ -13,6 +13,9 @@ from __future__ import annotations
 from typing import Any, ClassVar
 
 import numpy as np
+from pymaths.contraction import accumulate, fmuladd
+from pymaths.linalg.lu import decompose_lu, invert_lu
+from pymaths.linalg.product import multiply
 
 from ..dataset import Events
 from ..log import Logger
@@ -66,7 +69,19 @@ def _checked_inverse(matrix: Any, log: Logger, where: str) -> Any:
             f"<{where}> matrix is singular with determinant={determinant:g} did you use the "
             "variables that are linear combinations?"
         )
-    return np.linalg.inv(matrix)
+    return invert_lu(decompose_lu(matrix, float(np.finfo(np.float64).eps)))
+
+
+def _weighted_sums(left: Any, right: Any, weights: Any) -> Any:
+    """``sum += a * b * weight`` over the events, for a column ``a`` and ``b`` of each matrix.
+
+    The values are ``Float_t``, and so is the product of two of them; the sum is a double.
+    """
+    rows = [
+        [accumulate(0.0, np.float32(a * b).astype(np.float64), weights) for b in right.T]
+        for a in left.T
+    ]
+    return np.array(rows)
 
 
 class MethodLD(Method):
@@ -81,23 +96,38 @@ class MethodLD(Method):
         if self.opt("IgnoreNegWeightsInTraining"):
             events = events.take(weights > 0)
             weights = events.weights
-        design = np.column_stack([np.ones(len(events)), events.values])
-        sums = (design * weights[:, None]).T @ design
+        weights = np.asarray(weights, dtype=np.float64)
+        design = np.column_stack([np.ones(len(events)), events.values]).astype(np.float32)
+        sums = _weighted_sums(design, design, weights)
         if self.analysis == REGRESSION:
-            targets = events.targets
+            targets = np.asarray(events.targets, dtype=np.float32)
         else:
             targets = (events.classes == self.dsi.GetSignalClassIndex()).astype(np.float64)[:, None]
-        right = (design * weights[:, None]).T @ targets
-        coefficients = _checked_inverse(sums, self.log, "GetCoeff") @ right
+        right = np.array(
+            [
+                [accumulate(0.0, column, weights * target) for target in targets.T]
+                for column in design.astype(np.float64).T
+            ]
+        )
+        coefficients = multiply(_checked_inverse(sums, self.log, "GetCoeff"), right)
         if self.analysis != REGRESSION:
-            offset = float(np.dot(coefficients[1:, 0], sums[0, 1:])) / sums[0, 0]
-            coefficients[0, 0] = offset / -2.0
+            parts = coefficients[1:, 0] * sums[0, 1:] / sums[0, 0]
+            coefficients[0, 0] = float(np.add.accumulate(parts)[-1]) / -2.0
         self.coefficients = coefficients.T
         _print_coefficients(self, "LD", [*self.coefficients[0, 1:], self.coefficients[0, 0]])
 
     def evaluate(self, values: Any) -> Any:
-        output = self.coefficients[:, :1].T + np.asarray(values) @ self.coefficients[:, 1:].T
-        return output[:, 0] if self.analysis != REGRESSION else output
+        """``GetRegressionValues``: a ``Float_t``, rounded as each variable's part is added."""
+        values = np.asarray(values, dtype=np.float32).astype(np.float64)
+        output = np.tile(self.coefficients[:, 0].astype(np.float32), (len(values), 1))
+        for index, column in enumerate(values.T, start=1):
+            total = fmuladd(
+                column[:, None], self.coefficients[None, :, index], output.astype(float)
+            )
+            output = total.astype(np.float32)
+        if self.analysis != REGRESSION:
+            return output[:, 0]
+        return self.handler.inverse_targets(output)
 
     def ranking(self) -> tuple[str, list[tuple[str, float]]]:
         labels = [variable.label for variable in self.dsi.variables]

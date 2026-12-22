@@ -20,6 +20,7 @@ from pymaths.contraction import accumulate
 
 from .growing import Plan, Sample, grow, running_sum
 from .hooks import TRandom3
+from .log import CONFIG
 from .trees import Tree
 
 __all__ = ["UNGRIDDED", "Forest", "Settings", "bagged"]
@@ -68,6 +69,7 @@ class Settings:
             self.nvars if self.randomised else None,
             self.poisson_nvars,
             self.integers,
+            CONFIG.GetNCpu(),
         )
 
 

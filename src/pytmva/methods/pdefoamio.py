@@ -1,7 +1,8 @@
 """A PDE-Foam's ``_foams.root`` file: each foam a tree of its cells, named as TMVA names the foam.
 
-TMVA streams its ``PDEFoam`` objects into the file; xrdroot writes each
-foam's cells as the entries of a tree of the same name instead. Both are
+TMVA streams its ``PDEFoam`` objects into the file, and so does a host that has
+given :func:`~pytmva.hooks.use_io_hooks` a writer of them; without one each
+foam's cells are the entries of a tree of the same name instead. Both are
 read back: a ``PDEFoam`` by its cells, each ``PDEFoamCell`` pointing at its
 parent and daughters by ``TRef`` - the identifier of the cell it means.
 """
@@ -14,6 +15,7 @@ from typing import Any
 import numpy as np
 
 from .. import log as _log
+from ..foam import Foam
 from ..foamcells import Cells
 from ..log import Logger
 
@@ -24,13 +26,18 @@ UID_MASK = 0xFFFFFF
 
 
 def write_foams(path: str, foams: list[Cells], names: list[str]) -> None:
-    """Every foam into ``path``, recreated, a tree per foam."""
+    """Every foam into ``path``, recreated: as the host writes foams that were grown here, or
+    else a tree per foam."""
     from ..hooks import create_root as create
-    from ..hooks import spec_of
+    from ..hooks import foam_writer, spec_of
 
     folder = os.path.dirname(path)
     if folder:
         os.makedirs(folder, exist_ok=True)
+    writer = foam_writer()
+    if writer is not None and all(isinstance(foam, Foam) for foam in foams):
+        writer(path, foams)
+        return
     with create(path) as out:
         for foam, name in zip(foams, names, strict=False):
             columns = foam.columns()
@@ -67,7 +74,7 @@ def _columns(stored: Any, dim: int) -> dict[str, Any]:
 def _serials(cells: list[dict[str, Any]]) -> dict[int, int]:
     """Each cell's ``TRef`` identifier against its place in the foam, ``0`` (null) as -1."""
     serials = {int(cell["TObject"]["fUniqueID"]) & UID_MASK: int(cell["fSerial"]) for cell in cells}
-    return {0: -1, **serials}
+    return serials | {0: -1}  # also where the one cell of a foam was never numbered
 
 
 def _element(cell: dict[str, Any]) -> list[float]:

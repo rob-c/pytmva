@@ -12,13 +12,20 @@ from collections.abc import Callable
 from typing import Any, ClassVar
 
 import numpy as np
+from pyrandom import Random
 
+from ..hooks import TRandom3
+from ..log import CONFIG
 from ..networks import DL_ACTIVATIONS, activate
 from ..xmlfile import Node, floats, number
 
 __all__ = ["ACTIVATION_NAMES", "BatchNorm", "Dense", "Layer", "Reshape", "read_matrix", "slope"]
 
 f32 = np.float32
+#: The fewest values TMVA starts another thread for.
+THREAD_LEAST = 1000
+#: What the seed of the generators of dropping is drawn below.
+LARGEST_SEED = 4294967295
 Shape = tuple[int, int, int]
 #: TMVA's names of the activation functions.
 ACTIVATION_NAMES = {
@@ -60,6 +67,30 @@ def read_matrix(node: Any, name: str) -> Any:
     return np.array(floats(found), dtype=f32).reshape(shape)
 
 
+def _threads_share(size: int) -> int:
+    """``TCpuMatrix::GetNWorkItems``: how many of ``size`` values each thread is given."""
+    threads = CONFIG.GetNCpu()
+    if size < threads * THREAD_LEAST:
+        threads = max(size // THREAD_LEAST, 1)
+    return size // threads
+
+
+def dropped(x: Any, keep: float, random: TRandom3) -> Any:
+    """``DropoutForward``: inputs made nothing at random, and the rest more to make up for it.
+
+    The values are taken an input after another, all the events of each, in as many pieces as
+    there are threads for. Every piece has a generator of its own, whose seed is one number
+    drawn for them all and the place the piece starts at.
+    """
+    seed, share = random.integer(LARGEST_SEED), _threads_share(x.size)
+    drawn = [
+        Random((seed + at) % 2**32).random(min(share, x.size - at))
+        for at in range(0, x.size, share)
+    ]
+    kept = np.concatenate(drawn).astype(f32) <= f32(keep)
+    return np.where(kept.reshape(x.shape, order="F"), x / f32(keep), f32(0))
+
+
 class Layer(ABC):
     """A layer: its shapes, what it learns, and how values and gradients pass through it."""
 
@@ -75,6 +106,8 @@ class Layer(ABC):
         self.grads: list[Any] = []
         #: The share of its inputs kept in training, as ``DropConfig`` has it for a dense layer.
         self.keep = 1.0
+        #: What draws the inputs to drop, which is what drew the first weights if anything did.
+        self.random = TRandom3(4357)
         #: Whether an event's answer depends on the events answered along with it.
         self.mixes = False
 
@@ -168,14 +201,9 @@ class Dense(Active):
         self.function = function
         self.weights = [np.zeros((width, given[2]), f32)]
         self.biases = [np.zeros((width, 1), f32)]
-        self.random: Any = np.random.default_rng(0)
 
     def forward(self, x: Any, training: bool = False) -> Any:
-        self.kept = None
-        if training and self.keep != 1.0:
-            self.kept = (self.random.random(x.shape) <= self.keep).astype(f32) / f32(self.keep)
-            x = x * self.kept
-        self.x = x
+        self.x = x = dropped(x, self.keep, self.random) if training and self.keep != 1.0 else x
         return self._activate(x @ self.weights[0].T + self.biases[0][:, 0])
 
     def backward(self, gradient: Any) -> Any:

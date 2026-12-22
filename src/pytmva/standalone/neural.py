@@ -70,9 +70,7 @@ inline void @cls@::Clear()
 
 def _matrices(network: Any) -> list[Any]:
     """Each layer's weights, a row for each node it feeds and the bias' column the last."""
-    import numpy as np
-
-    return [np.column_stack(pair) for pair in network.layers]
+    return [matrix.T for matrix in network.matrices]
 
 
 def _weights(out: Stream, cls: str, matrices: list[Any]) -> None:
@@ -120,7 +118,7 @@ def specific(out: Stream, method: Any) -> None:
         _layer(out, matrix, index, index + 1 == len(matrices), term)
     out.put(f"\n   return fWeights{len(matrices)}[0];\n}}\n\n")
     # A multiclass or regression network is linear at its end, and so is written.
-    output = "sigmoid" if method.network.output == "sigmoid" else "linear"
-    for name, function in (("Activation", method.hidden), ("OutputActivation", output)):
+    functions = (("Activation", method.hidden), ("OutputActivation", method.output_name))
+    for name, function in functions:
         out.put(f"double {cls}::{name}Fnc(double x) const {{\n{ACTIVATIONS[function]}}}\n")
     out.put(CLEAR, cls=cls)
