@@ -55,6 +55,23 @@ def _array(data: Any, dtype: Any) -> Any:
     return np.asarray(list(data), dtype=dtype)
 
 
+def _scalar(value: Any) -> Any:
+    """One element as Python's own number - a ``CArray`` already answers plain numbers."""
+    return value.item() if isinstance(value, np.generic) else value
+
+
+def _memory(array: np.ndarray) -> tuple[np.ndarray, int]:
+    """The flat storage behind ``array`` and the offset of its first element in it."""
+    root: Any = array
+    while isinstance(root.base, np.ndarray):
+        root = root.base
+    flat = root.ravel(order="K")
+    start = (
+        array.__array_interface__["data"][0] - flat.__array_interface__["data"][0]
+    ) // array.itemsize
+    return flat, int(start)
+
+
 class _Template(type):
     """``RTensor("float")``: PyROOT's call of a template with a type - ``RTensor<float>``."""
 
@@ -101,23 +118,80 @@ class RTensor(metaclass=_Template):
         made.array, made.layout = array, layout
         return made
 
+    def _strides(self) -> tuple[int, ...]:
+        """The element strides of the underlying view, as TMVA's ``fStrides`` counts them."""
+        return tuple(int(n) // self.array.itemsize for n in self.array.strides)
+
+    def _position(self, index: tuple[Any, ...]) -> int:
+        """The memory offset of a logical index, with no bounds check, as TMVA indexes."""
+        return sum(int(i) * s for i, s in zip(index, self._strides(), strict=False))
+
+    def _spread(self, index: tuple[Any, ...]) -> tuple[int, ...]:
+        """One index may carry the whole index vector, as C++'s ``x({i, j})`` does."""
+        if len(index) == 1 and not isinstance(index[0], (int, np.integer)):
+            return tuple(int(n) for n in index[0])
+        return tuple(int(n) for n in index)
+
+    def _cell(self, offset: int) -> Any:
+        flat, start = _memory(self.array)
+        return _scalar(flat[start + offset])
+
+    def _write(self, offset: int, value: Any) -> None:
+        flat, start = _memory(self.array)
+        flat[start + offset] = value
+
+    def _flat_position(self, offset: int) -> int:
+        """The memory offset of the ``offset``th element in TMVA's iterator order."""
+        shape = self.array.shape
+        if not shape:
+            return 0
+        order = "F" if self.layout == MemoryLayout.ColumnMajor else "C"
+        indices = np.unravel_index(int(offset), shape, order=order)
+        return self._position(indices)
+
     def __call__(self, *index: Any) -> Any:
-        return self.array[tuple(int(i) for i in index)].item()
+        return self._cell(self._position(self._spread(index)))
 
     def __setcall__(self, *args: Any) -> None:
         *index, value = args
-        self.array[tuple(int(i) for i in index)] = value
+        self._write(self._position(self._spread(index)), value)
 
     def __getitem__(self, index: Any) -> Any:
         """``t[i]`` of the elements in memory order, ``t[i, j]`` one element, and a slice -
         ``t[:, 0]`` - a tensor, which drops the dimensions left one long, as ``Slice`` does."""
+        if isinstance(index, (int, np.integer)) and not isinstance(index, bool):
+            at = int(index)
+            if at < 0:
+                at += self.GetSize()
+            return self._cell(self._flat_position(at))
         if not isinstance(index, tuple):
-            return self.array.reshape(-1)[int(index)].item()
+            index = (index,)
         if not any(isinstance(i, slice) for i in index):
-            return self.array[tuple(int(i) for i in index)].item()
+            return self.__call__(*index)
         kept = tuple(i if isinstance(i, slice) else _one(int(i), n)
                      for i, n in zip(index, self.array.shape, strict=False))
         return self.wrap(self.array[kept], self.layout).Squeeze()
+
+    def __setitem__(self, index: Any, value: Any) -> None:
+        """Write one element by memory position, tuple index, or a slice of the view."""
+        if isinstance(index, (int, np.integer)) and not isinstance(index, bool):
+            at = int(index)
+            if at < 0:
+                at += self.GetSize()
+            self._write(self._flat_position(at), value)
+            return
+        if not isinstance(index, tuple):
+            index = (index,)
+        if any(isinstance(i, slice) for i in index):
+            self.array[index] = value
+            return
+        self.__setcall__(*index, value)
+
+    def __len__(self) -> int:
+        return self.GetSize()
+
+    def __iter__(self) -> Any:
+        return (self[i] for i in range(len(self)))
 
     def __array__(self, dtype: Any = None, copy: Any = None) -> Any:
         """NumPy's view of the tensor's memory - a copy only when asked for one."""
@@ -140,18 +214,19 @@ class RTensor(metaclass=_Template):
         return CxxVector(int(n) for n in self.array.shape)
 
     def GetSize(self) -> int:
-        return int(self.array.size)
+        shape = self.array.shape
+        return int(np.prod(shape)) if shape else 0
 
     def GetData(self) -> Any:
         """The elements one after another as they are in memory, which ``float*`` points to."""
         return self.array.ravel(order="K")
 
     def begin(self) -> Any:
-        """``begin()``: a pointer to the first element, as a vector's iterator is."""
-        return Iterator(self.GetData(), 0)
+        """``begin()``: an iterator over this tensor's physical memory order."""
+        return Iterator(self, 0)
 
     def end(self) -> Any:
-        return Iterator(self.GetData(), self.GetSize())
+        return Iterator(self, self.GetSize())
 
     def Copy(self, layout: Any = MemoryLayout.RowMajor) -> RTensor:
         """``Copy``: the same elements in memory of the copy's own, row major unless told."""
@@ -175,7 +250,9 @@ class RTensor(metaclass=_Template):
 
     def Squeeze(self) -> RTensor:
         squeezed = self.array.squeeze()
-        return self.wrap(squeezed.reshape(1) if squeezed.ndim == 0 else squeezed, self.layout)
+        if squeezed.ndim == 0 and self.array.shape != ():
+            squeezed = squeezed.reshape(1)
+        return self.wrap(squeezed, self.layout)
 
     def Slice(self, ranges: Any) -> RTensor:
         index = tuple(slice(int(low), int(high)) for low, high in ranges)

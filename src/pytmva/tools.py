@@ -38,13 +38,22 @@ class CxxVector(list):  # type: ignore[type-arg]
 
 
 class Iterator:
-    """An iterator into a :class:`CxxVector`: ``*it`` is the iterator itself, as macros read it."""
+    """An iterator into a :class:`CxxVector` or ``RTensor``: ``*it`` is the element
+    at its position."""
 
-    def __init__(self, owner: list[Any], position: int) -> None:
-        self.owner, self.position = owner, position
+    def __init__(self, owner: Any, position: int) -> None:
+        self._owner, self._position = owner, position
+
+    @property
+    def owner(self) -> Any:
+        return self._owner
+
+    @property
+    def position(self) -> int:
+        return self._position
 
     def __deref__(self) -> Any:
-        return self.owner[self.position]
+        return self._owner[self._position]
 
     def __getattr__(self, name: str) -> Any:
         if name.startswith("__"):
@@ -54,20 +63,48 @@ class Iterator:
     def __float__(self) -> float:
         return float(self.__deref__())
 
+    def __int__(self) -> int:
+        return int(self.__deref__())
+
     def __iadd__(self, step: int) -> Iterator:
-        self.position += int(step)
+        self._position += int(step)
         return self
+
+    def __isub__(self, step: int) -> Iterator:
+        self._position -= int(step)
+        return self
+
+    def __add__(self, step: int) -> Iterator:
+        return type(self)(self._owner, self._position + int(step))
+
+    def __radd__(self, step: int) -> Iterator:
+        return self.__add__(step)
+
+    def __sub__(self, other: Any) -> Any:
+        if isinstance(other, Iterator):
+            return self._position - other._position
+        return type(self)(self._owner, self._position - int(other))
 
     def __eq__(self, other: object) -> bool:
         if not isinstance(other, Iterator):
             return NotImplemented
-        return self.owner is other.owner and self.position == other.position
+        return self._position == other._position
 
     def __ne__(self, other: object) -> bool:
-        return not self == other
+        equal = self.__eq__(other)
+        return equal if equal is NotImplemented else not equal
 
     def __lt__(self, other: Iterator) -> bool:
-        return self.position < other.position
+        return self._position < other._position
+
+    def __le__(self, other: Iterator) -> bool:
+        return self._position <= other._position
+
+    def __gt__(self, other: Iterator) -> bool:
+        return self._position > other._position
+
+    def __ge__(self, other: Iterator) -> bool:
+        return self._position >= other._position
 
     __hash__ = None  # type: ignore[assignment]
 
